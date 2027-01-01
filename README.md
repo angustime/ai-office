@@ -51,6 +51,15 @@
 
 連結只接受 GitHub、Claude、ChatGPT、Gemini、Meta AI、Google 文件和雲端硬碟。公開儲存庫裡陌生人開的單不會顯示。
 
+## 自動打卡（家裡電腦的 Claude Code）
+
+Claude Code 改到 angustime 的專案檔案時，會在背後執行 `scripts/punch.mjs`，把工作單標成「工作中」；沒有工作單就開一張「開發中（自動打卡）」。Angus 在對話只說「收工」時，自動標成「收工」。不用打開辦公室網頁。
+
+- 設定在 `C:\Users\<使用者>\.claude\settings.json` 的 `hooks`（PostToolUse 和 UserPromptSubmit）。要停用就刪掉這兩段。
+- 失敗不影響開發，原因記在 `AI_Projects_Tools\punch\log.txt`。
+- 只在這台電腦有效。雲端和其他電腦仍靠各專案規則檔，由 AI 自己打卡。
+- Codex 的共用規則在 `.codex\AGENTS.md`，由 Codex 自己打卡。
+
 ## 在電腦上執行
 
 需要 Node.js，不用安裝任何套件。
