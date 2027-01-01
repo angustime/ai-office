@@ -5,22 +5,22 @@ export const NODES = {
   // 上方走道（窗邊、洗手間、咖啡吧）
   A1: [638, 400], T0: [720, 390], T1: [777, 390], A2: [860, 392], WC: [985, 378], T2: [1000, 392], A3: [1086, 392], CF1: [1135, 390], CF2: [1205, 390], T3: [1228, 392], A4: [1314, 400], T4: [1340, 402],
   // 中間走道
-  M0: [500, 655], C1: [592, 655], M1: [777, 655], C2: [856, 655], M2: [1000, 655], C3: [1114, 655], M3: [1228, 655], M35: [1272, 690], C4: [1377, 655], M4: [1540, 655],
+  M0: [500, 655], C1: [592, 655], M1: [777, 655], C2: [856, 655], M2: [1000, 655], C3: [1114, 655], M3: [1228, 655], M35: [1272, 690], C4: [1377, 655], Q: [1425, 640],
   // 下方走道和出入口
   B0: [450, 935], B1: [750, 935], B2: [1012, 935], B3: [1273, 935], B4: [1530, 935], GATE: [960, 965], EX: [960, 1075],
   // 八張辦公桌的座位（D1～D4 後排，D5～D8 前排）、白板
-  D1: [638, 518], D2: [860, 518], D3: [1086, 518], D4: [1314, 518], D5: [592, 806], D6: [856, 806], D7: [1114, 806], D8: [1377, 806], WB: [1540, 850],
+  D1: [638, 518], D2: [860, 518], D3: [1086, 518], D4: [1314, 518], D5: [592, 806], D6: [856, 806], D7: [1114, 806], D8: [1377, 806], WB: [1610, 885],
   // 主管室
-  P1: [1440, 485], MO: [1473, 458], MI: [1500, 402], MS: [1503, 345], MB: [1562, 292], MC: [1625, 312], BOSS: [1681, 358],
+  P1: [1440, 485], MO: [1473, 458], MI: [1500, 402], V: [1560, 426], MS: [1503, 345], MB: [1562, 292], MC: [1625, 312], BOSS: [1681, 358],
   // 會議室
   L1: [390, 700], DO: [200, 630], DI: [236, 535], K1: [165, 470], S1: [232, 433], S2: [287, 404], S3: [349, 376],
   F1: [335, 503], F2: [480, 422], S4: [500, 372],
 };
 
-const EDGES = `A1-T0 T0-T1 T1-A2 A2-WC WC-T2 T2-A3 A3-CF1 CF1-CF2 CF2-T3 T3-A4 A4-T4 T4-P1 P1-M4 P1-MO MO-MI MI-MS MS-MB MB-MC MC-BOSS
+const EDGES = `A1-T0 T0-T1 T1-A2 A2-WC WC-T2 T2-A3 A3-CF1 CF1-CF2 CF2-T3 T3-A4 A4-T4 T4-P1 P1-Q P1-MO MO-MI MI-V MI-MS MS-MB MB-MC MC-BOSS
 A1-D1 A2-D2 A3-D3 A4-D4 C1-D5 C2-D6 C3-D7 C4-D8
-M0-C1 C1-M1 M1-C2 C2-M2 M2-C3 C3-M3 M3-M35 M35-C4 C4-M4 B0-B1 B1-B2 B2-B3 B3-B4 T1-M1 T2-M2 T3-M3
-M1-B1 M2-B2 M35-B3 M4-WB WB-B4 M0-B0 B1-GATE B2-GATE GATE-EX
+M0-C1 C1-M1 M1-C2 C2-M2 M2-C3 C3-M3 M3-M35 M35-C4 C4-Q B0-B1 B1-B2 B2-B3 B3-B4 T1-M1 T2-M2 T3-M3
+M1-B1 M2-B2 M35-B3 WB-B4 M0-B0 B1-GATE B2-GATE GATE-EX
 M0-L1 L1-DO DO-DI DI-K1 K1-S1 S1-S2 S2-S3 DI-F1 F1-F2 F2-S4`.split(/\s+/).map((e) => e.split('-'));
 
 const dist = (a, b) => Math.hypot(NODES[a][0] - NODES[b][0], NODES[a][1] - NODES[b][1]);
@@ -50,9 +50,10 @@ export function route(from, to) {
 }
 
 export const MEETING_SEATS = { chatgpt: 'S1', gemini: 'S2', angus: 'S3', claude: 'S4' };
-export const DESKS = ['D6', 'D7', 'D2', 'D3', 'D5', 'D8', 'D1', 'D4'];
-export const SEATED = new Set(['S1', 'S2', 'S3', 'BOSS', ...DESKS]);
-export const STROLL_SPOTS = ['T0', 'T4', 'M0', 'B0', 'B1', 'B2', 'B3', 'B4', 'WB', 'L1'];
+// 固定座位：你在主管室，三位 AI 在上排。其餘五張桌子給做專案的人
+export const OWN_SEATS = { angus: 'BOSS', chatgpt: 'D1', claude: 'D2', gemini: 'D3' };
+export const DESKS = ['D6', 'D7', 'D5', 'D8', 'D4'];
+export const SEATED = new Set(['S1', 'S2', 'S3', ...Object.values(OWN_SEATS), ...DESKS]);
 
 // 前景：從背景切出來、蓋在角色前面的部分。y 是前後排序用的地面位置。
 const shift = (poly, dx) => poly.map(([x, y]) => [x + dx, y]);
@@ -81,4 +82,5 @@ export const FOREGROUND = [
   },
 ];
 
-export const BOARD = { tl: [1604, 689], tr: [1733, 621], bl: [1604, 772] };
+// 白板由程式畫（背景圖裡的舊白板已經去掉）：板面位置，base 是腳架著地的位置
+export const BOARD = { x: 1502, y: 572, w: 346, h: 200, base: 814 };

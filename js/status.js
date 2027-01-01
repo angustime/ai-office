@@ -134,15 +134,15 @@ export function officePeople(tasks, names = {}) {
     return waiting.length ? { mode: 'waiting', task: waiting[0], count: waiting.length } : { mode: 'working', task: list[0], count: list.length };
   };
 
-  const people = [{ ...BOSS, look: LOOKS.angus, place: meeting ? 'meeting' : 'office', mode: meeting ? 'meeting' : 'idle', task: null, count: sorted.filter((t) => NEEDS_ANGUS.has(t.status)).length, tasks: [] }];
+  const people = [{ ...BOSS, look: LOOKS.angus, place: meeting ? 'meeting' : 'seat', mode: meeting ? 'meeting' : 'idle', task: null, count: sorted.filter((t) => NEEDS_ANGUS.has(t.status)).length, tasks: [] }];
 
-  // 固定三位：開會優先，其次是自己接的工作（例如 ChatGPT 生圖），都沒有就自由活動
+  // 固定三位：開會優先，平常坐自己的位子；接到工作（例如 ChatGPT 生圖）時名牌加上專案
   for (const a of AGENTS.filter((x) => LOOKS[x.id])) {
     const mine = desk.filter((t) => t.agent === a.id);
     const inMeeting = sorted.filter((t) => t === meeting && t.agent === a.id && NEEDS_ANGUS.has(t.status));
-    let state = { place: 'free', mode: 'idle', task: null, count: 0 };
+    let state = { place: 'seat', mode: 'idle', task: null, count: 0 };
     if (meeting) state = { place: 'meeting', ...(inMeeting.length ? summary(inMeeting) : { mode: 'meeting', task: meeting, count: 1 }) };
-    else if (mine.length) state = { place: 'desk', project: projectName(mine[0].repo, names), ...summary(mine) };
+    else if (mine.length) state = { place: 'seat', project: projectName(mine[0].repo, names), ...summary(mine) };
     people.push({ ...a, look: LOOKS[a.id], ...state, tasks: sorted.filter((t) => t.agent === a.id) });
   }
 

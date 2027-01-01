@@ -1,12 +1,11 @@
 // 辦公室畫面：用 canvas 畫背景、角色和前景；名牌和對話框用 HTML，才能點。
-import { W, H, NODES, FOREGROUND, BOARD, route, MEETING_SEATS, DESKS, SEATED, STROLL_SPOTS } from './map.js';
+import { W, H, NODES, FOREGROUND, BOARD, route, MEETING_SEATS, OWN_SEATS, DESKS, SEATED } from './map.js';
 import { STATUS, mainLink, hash } from './status.js';
 
 const SCALE = 0.58, CELL = 256, AX = 128, AY = 224, SPEED = 95, STEP_MS = 140;
 const FRAME = { stand: 0, walk: 1, typing: 5, coffee: 6, raise: 7 };
 const SEAT_CUT = 150; // 坐著時只畫到腰部（素材格子內的 y）
 const SHEETS = ['claude', 'chatgpt', 'gemini', 'muse', 'codex', 'claude-code'];
-const START = { claude: 'M0', chatgpt: 'T0', gemini: 'B1' };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const rand = (a, b) => a + Math.random() * (b - a);
 
@@ -25,7 +24,7 @@ export async function createScene({ canvas, overlay, onPerson }) {
   const layers = FOREGROUND.map((f) => ({ y: f.y, ...cutOut(bg, f) }));
   const actors = new Map();
   const deskOf = new Map(); // 人 → 座位，在場期間不換位子
-  let boardText = null, firstLoad = true;
+  let boardText = null, boardLayout = null, firstLoad = true;
 
   function createActor(p, node) {
     const el = document.createElement('div');
@@ -75,16 +74,17 @@ export async function createScene({ canvas, overlay, onPerson }) {
     goTo(a, node, () => { a.pose = pose; a.hidden = hide; a.until = performance.now() + rand(min, max) * 1000; });
   }
 
+  // 在座位、咖啡吧、洗手間之間走動；三位 AI 也會去 Angus 的辦公室
   function next(a, now) {
-    if (a.home && a.node !== a.home) return goHome(a);
+    if (a.node !== a.home) return goHome(a);
     if (still.matches) { a.until = Infinity; return; }
-    const busy = (n) => [...actors.values()].some((b) => b !== a && b.goal === n);
-    const free = (list) => list.filter((n) => !busy(n) && n !== a.node);
-    const coffee = free(['CF1', 'CF2']), toilet = free(['WC']), r = Math.random();
-    if (r < (a.home ? 0.6 : 0.35) && coffee.length) visit(a, pick(coffee), 'coffee', 7, 13);
-    else if (r < (a.home ? 1 : 0.5) && toilet.length) visit(a, 'WC', 'stand', 5, 9, true);
-    else if (a.home) a.until = now + 15000; // 都有人用，等一下再去
-    else visit(a, pick(free(STROLL_SPOTS)), Math.random() < 0.3 ? 'coffee' : 'stand', 4, 9);
+    const free = (n) => ![...actors.values()].some((b) => b !== a && b.goal === n);
+    const trips = [], coffee = ['CF1', 'CF2'].filter(free);
+    if (coffee.length) trips.push(() => visit(a, pick(coffee), 'coffee', 7, 13));
+    if (free('WC')) trips.push(() => visit(a, 'WC', 'stand', 5, 9, true));
+    if (a.id in OWN_SEATS && a.id !== 'angus' && free('V')) trips.push(() => visit(a, 'V', 'stand', 6, 12));
+    if (trips.length) pick(trips)();
+    else a.until = now + 15000; // 都有人，等一下再去
   }
 
   // 依目前名單更新人物。回傳沒有空桌可坐的人
@@ -95,7 +95,7 @@ export async function createScene({ canvas, overlay, onPerson }) {
     for (const p of people) {
       let home = null;
       if (p.place === 'meeting') home = MEETING_SEATS[p.id];
-      else if (p.place === 'office') home = 'BOSS';
+      else if (p.place === 'seat') home = OWN_SEATS[p.id];
       else if (p.place === 'desk') {
         if (!deskOf.has(p.id)) {
           const used = new Set(deskOf.values()), start = hash(p.id) % DESKS.length;
@@ -105,10 +105,9 @@ export async function createScene({ canvas, overlay, onPerson }) {
         home = deskOf.get(p.id) || null;
         if (!home) overflow.push(p);
       }
-      const worker = !(p.id in MEETING_SEATS);
-      if (worker && !home) { actors.get(p.id)?.el.remove(); actors.delete(p.id); continue; }
+      if (!home) { actors.get(p.id)?.el.remove(); actors.delete(p.id); continue; }
       // 剛打開網頁時直接就定位；之後新來的人從門口走進來
-      const a = actors.get(p.id) || createActor(p, firstLoad || still.matches ? home || START[p.id] : 'EX');
+      const a = actors.get(p.id) || createActor(p, firstLoad || still.matches ? home : 'EX');
       a.sheet = sheets[p.look];
       a.mode = p.mode;
       a.place = p.place;
@@ -117,8 +116,7 @@ export async function createScene({ canvas, overlay, onPerson }) {
       if (a.key !== key) {
         a.key = key;
         a.home = home;
-        if (home) goHome(a);
-        else if (!a.path.length || a.until === Infinity) { a.path = a.path.slice(0, 1); a.arrive = null; a.hidden = false; a.until = firstLoad ? performance.now() + rand(0, 3000) : 0; a.pose = 'stand'; }
+        goHome(a);
       }
       drawLabels(a, p);
     }
@@ -194,26 +192,67 @@ export async function createScene({ canvas, overlay, onPerson }) {
     ctx.restore();
   }
 
+  // 把文字排進板面：字級從大到小試，直到全部放得下
+  function layoutBoard(w, h) {
+    for (let size = 30; ; size -= 1) {
+      const lines = [];
+      boardText.forEach((text, i) => {
+        ctx.font = boardFont(size, !i);
+        const indent = i ? size : 0;
+        let line = '';
+        // 英文單字不拆開，中文逐字換行
+        for (const part of text.match(/[\w./-]+|\s+|[^\w\s]/gu) || []) {
+          if (line && ctx.measureText(line + part).width > w - indent && !/^[，。、：；！？）」]$/.test(part)) {
+            lines.push({ line, title: !i, first: !lines.length || lines.at(-1).i !== i, i });
+            line = part.trimStart();
+          } else line += part;
+        }
+        lines.push({ line, title: !i, first: !lines.length || lines.at(-1).i !== i, i });
+      });
+      if (lines.length * size * 1.2 <= h || size <= 13) return { size, lines };
+    }
+  }
+  const boardFont = (size, bold) => `${bold ? 800 : 600} ${size}px "Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif`;
+
   function drawBoard() {
-    if (!boardText) return;
-    const { tl, tr, bl } = BOARD, w = 258, h = 166;
+    const { x, y, w, h, base } = BOARD;
+    const wood = (px, py, pw, ph) => { ctx.fillStyle = '#d0a271'; ctx.strokeStyle = '#2b2320'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 3); ctx.fill(); ctx.stroke(); };
     ctx.save();
-    ctx.transform((tr[0] - tl[0]) / w, (tr[1] - tl[1]) / w, (bl[0] - tl[0]) / h, (bl[1] - tl[1]) / h, tl[0], tl[1]);
-    ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
-    ctx.fillStyle = '#4a4038';
-    const font = '"Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif';
-    boardText.forEach((line, i) => {
-      ctx.font = `${i ? 400 : 700} ${i ? 19 : 22}px ${font}`;
-      ctx.fillText(line, 14, 34 + i * 27);
-    });
+    ctx.fillStyle = 'rgba(120, 70, 45, .16)';
+    ctx.beginPath(); ctx.ellipse(x + w / 2, base - 2, w / 2 - 14, 10, 0, 0, 7); ctx.fill();
+    for (const lx of [x + 34, x + w - 84]) {
+      wood(lx, y + h, 10, base - y - h - 8);
+      wood(lx - 17, base - 12, 44, 8);
+      ctx.fillStyle = '#2b2320';
+      for (const cx of [lx - 11, lx + 21]) { ctx.beginPath(); ctx.arc(cx, base, 4.5, 0, 7); ctx.fill(); }
+    }
+    wood(x - 8, y - 8, w + 16, h + 16);
+    ctx.fillStyle = '#fffdf8';
+    ctx.fillRect(x, y, w, h);
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(x, y, w, h);
+    wood(x + w / 2 - 34, y + h + 3, 68, 7);
+    if (boardText) {
+      const key = boardText.join('\n');
+      if (boardLayout?.key !== key) boardLayout = { key, ...layoutBoard(w - 20, h - 10) };
+      const { size, lines } = boardLayout;
+      ctx.fillStyle = '#3d352f';
+      ctx.textBaseline = 'middle';
+      const step = Math.min(size * 1.45, (h - 10) / lines.length);
+      lines.forEach((l, i) => {
+        const ly = y + 5 + step * (i + 0.5);
+        ctx.font = boardFont(size, l.title);
+        if (!l.title && l.first) ctx.fillText('・', x + 10, ly);
+        ctx.fillText(l.line, x + 12 + (l.title ? 0 : size), ly);
+      });
+    }
     ctx.restore();
   }
 
   function render() {
     ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
     ctx.drawImage(bg, 0, 0, W, H);
-    drawBoard();
-    const items = [...layers.map((l) => ({ y: l.y, draw: () => ctx.drawImage(l.img, l.x, l.top) })), ...[...actors.values()].map((a) => ({ y: a.y, draw: () => drawActor(a) }))];
+    const items = [{ y: BOARD.base, draw: drawBoard }, ...layers.map((l) => ({ y: l.y, draw: () => ctx.drawImage(l.img, l.x, l.top) })), ...[...actors.values()].map((a) => ({ y: a.y, draw: () => drawActor(a) }))];
     items.sort((p, q) => p.y - q.y).forEach((i) => i.draw());
     for (const a of actors.values()) {
       a.el.style.left = `${a.x / W * 100}%`;

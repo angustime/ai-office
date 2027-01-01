@@ -46,7 +46,7 @@ function show() {
 const plain = (s) => s.replace(/^\s*(#{1,6}|[-*+]|\d+\.|>)\s+/, '').replace(/^\[[ x]\]\s*/, '').replace(/[*`]/g, '').trim();
 function boardLines() {
   if (!data.board) return ['注意事項', '（還沒有內容）'];
-  return [data.board.title, ...data.board.body.split('\n').map(plain).filter((l) => l && !/https?:/.test(l)).map((l) => `・${l}`)].slice(0, 5);
+  return [data.board.title, ...data.board.body.split('\n').map(plain).filter((l) => l && !/https?:/.test(l))].slice(0, 9);
 }
 
 function message(text, bad = false) { $('sync').textContent = text; $('sync').classList.toggle('bad', bad); }
@@ -99,7 +99,7 @@ function openPerson(id) {
   if (!p) return;
   if (id === 'angus') { goManager(); return; }
   const list = el('ul', 'tasks');
-  fill(list, p.tasks, p.mode === 'meeting' ? '正在會議室討論。' : '現在沒有工作，自由活動中。');
+  fill(list, p.tasks, p.mode === 'meeting' ? '正在會議室討論。' : '現在沒有工作。');
   openDialog(p.project ? `${p.project}・${p.name}` : p.name, list, link(p.chat, `打開 ${p.name}`, 'button'));
 }
 

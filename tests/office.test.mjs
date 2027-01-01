@@ -2,7 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { toTask, trusted, safeUrl, linkAfter, mainLink, officePeople, parseNames, agentOf, WORKER_LOOKS } from '../js/status.js';
-import { NODES, route, MEETING_SEATS, DESKS, STROLL_SPOTS } from '../js/map.js';
+import { NODES, route, MEETING_SEATS, OWN_SEATS, DESKS } from '../js/map.js';
 import { loadOffice } from '../js/github.js';
 
 const repo = { name: 'demo', full_name: 'me/demo', private: true };
@@ -64,10 +64,12 @@ const task = (n, labels, r = repo, o = {}) => toTask(issue({ number: n, labels: 
 const named = (name) => ({ ...repo, name, full_name: 'me/' + name });
 const who = (list, id) => list.find((p) => p.id === id);
 
-test('平常只有四位，沒有人坐在辦公桌', () => {
+test('平常只有四位，各坐自己的固定位子', () => {
   const p = officePeople([task(1, ['Codex']), task(2, [], repo, { state: 'closed', state_reason: 'completed', closed_at: now })]);
   assert.deepEqual(p.map((x) => x.id), ['angus', 'claude', 'chatgpt', 'gemini']);
-  assert.equal(who(p, 'angus').place, 'office');
+  assert.ok(p.every((x) => x.place === 'seat'));
+  assert.deepEqual(OWN_SEATS, { angus: 'BOSS', chatgpt: 'D1', claude: 'D2', gemini: 'D3' });
+  assert.ok(Object.values(OWN_SEATS).every((s) => !DESKS.includes(s))); // 做專案的人不會坐到固定位子
 });
 
 test('一個專案一張桌子，名牌有專案簡稱和工具名稱', () => {
@@ -85,9 +87,9 @@ test('說收工就離開，但等你審核的事仍留在清單', () => {
   assert.equal(task(3, ['工作中', '收工']).status, 'off');
 });
 
-test('ChatGPT 接到工作會自己坐一張桌子', () => {
+test('ChatGPT 接到工作時在自己的位子，名牌加上專案', () => {
   const c = who(officePeople([task(1, ['ChatGPT', '工作中'])]), 'chatgpt');
-  assert.equal(c.place, 'desk');
+  assert.equal(c.place, 'seat');
   assert.equal(c.project, 'demo');
 });
 
@@ -99,7 +101,7 @@ test('開會時固定四位進會議室，做專案的人留在座位', () => {
 });
 
 test('每個地點都走得到', () => {
-  const spots = [...Object.values(MEETING_SEATS), ...DESKS, ...STROLL_SPOTS, 'BOSS', 'EX', 'WC', 'CF1', 'CF2'];
+  const spots = [...Object.values(MEETING_SEATS), ...DESKS, ...Object.values(OWN_SEATS), 'V', 'WB', 'EX', 'WC', 'CF1', 'CF2'];
   for (const a of Object.keys(NODES)) for (const b of spots) if (a !== b) assert.ok(route(a, b).length, `${a}→${b}`);
 });
 
