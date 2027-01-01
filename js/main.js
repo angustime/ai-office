@@ -1,4 +1,4 @@
-import { AGENTS, STATUS, NEEDS_ANGUS, agentStates, sortTasks, mainLink, linkAfter } from './status.js';
+import { AGENTS, STATUS, NEEDS_ANGUS, officePeople, projectName, sortTasks, mainLink, linkAfter } from './status.js';
 import { getToken, setToken, clearToken, loadOffice, demoOffice } from './github.js';
 import { createScene } from './scene.js';
 
@@ -8,13 +8,13 @@ const $ = (id) => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const link = (href, text, cls) => { const a = el('a', cls, text); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
 
-let data = null, states = null, scene = null, demo = false, loading = false, lastOk = 0, generation = 0;
+let data = null, people = [], scene = null, demo = false, loading = false, lastOk = 0, generation = 0;
 
 function taskItem(t) {
   const li = el('li', `task s-${t.status}`);
   const agent = AGENTS.find((a) => a.id === t.agent);
   const meta = el('p', 'meta');
-  meta.append(el('b', 'tag', STATUS[t.status].text), ` ${agent ? agent.name : '未指派'}・${t.repo}・${t.kind}`);
+  meta.append(el('b', 'tag', STATUS[t.status].text), ` ${agent ? agent.name : '未指派'}・${projectName(t.repo, data.names)}・${t.kind}`);
   const href = mainLink(t);
   const links = el('p', 'links');
   for (const [url, text] of [[t.chat, 'AI 對話'], [t.record, '會議紀錄'], [t.url, 'GitHub']]) if (url && url !== href) links.append(link(url, text));
@@ -30,13 +30,16 @@ function fill(list, tasks, empty) {
 function show() {
   const tasks = sortTasks(data.tasks);
   const need = tasks.filter((t) => NEEDS_ANGUS.has(t.status));
-  states = agentStates(data.tasks);
+  people = officePeople(data.tasks, data.names);
   fill($('need'), need, '目前沒有等你拍板的事。');
-  fill($('active'), tasks.filter((t) => ['working', 'meeting', 'todo'].includes(t.status)), '目前沒有進行中的工作。');
+  fill($('active'), tasks.filter((t) => ['working', 'meeting', 'todo', 'off'].includes(t.status)), '目前沒有進行中的工作。');
   fill($('done'), tasks.filter((t) => t.status === 'done'), '最近 7 天沒有完成的工作。');
-  for (const c of [$('needCount'), $('roomCount')]) { c.textContent = need.length; c.hidden = !need.length; }
+  $('needCount').textContent = need.length;
+  $('needCount').hidden = !need.length;
   document.title = `${need.length && !demo ? `(${need.length}) ` : ''}AI 虛擬辦公室`;
-  scene?.setStates(states);
+  const full = scene?.setPeople(people) || [];
+  $('full').hidden = !full.length;
+  $('full').textContent = `辦公桌坐滿了，這些專案只列在清單：${full.map((p) => p.project).join('、')}`;
   scene?.setBoard(boardLines());
 }
 
@@ -70,7 +73,7 @@ async function refresh() {
     if (mine !== generation) return;
     console.error(e);
     message(`${e.message}${lastOk ? '（畫面是先前的資料）' : ''}`, true);
-    if (!lastOk) { data = { tasks: [], board: null, failed: [] }; show(); }
+    if (!lastOk) { data = { tasks: [], board: null, names: {}, failed: [] }; show(); }
   } finally {
     loading = false;
     $('refresh').disabled = false;
@@ -86,12 +89,18 @@ function openDialog(title, ...nodes) {
   $('dialog').showModal();
 }
 
-function openAgent(id) {
-  const a = AGENTS.find((x) => x.id === id), s = states?.[id];
-  if (!s) return;
+function goManager() {
+  $('manager').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  $('manager').focus({ preventScroll: true });
+}
+
+function openPerson(id) {
+  const p = people.find((x) => x.id === id);
+  if (!p) return;
+  if (id === 'angus') { goManager(); return; }
   const list = el('ul', 'tasks');
-  fill(list, s.tasks, s.mode === 'meeting' ? '正在會議室討論。' : '現在沒有工作，自由活動中。');
-  openDialog(a.name, list, link(a.chat, `打開 ${a.name}`, 'button'));
+  fill(list, p.tasks, p.mode === 'meeting' ? '正在會議室討論。' : '現在沒有工作，自由活動中。');
+  openDialog(p.project ? `${p.project}・${p.name}` : p.name, list, link(p.chat, `打開 ${p.name}`, 'button'));
 }
 
 function openMeeting() {
@@ -116,7 +125,7 @@ function openBoard() {
 $('refresh').addEventListener('click', refresh);
 $('meetingRoom').addEventListener('click', openMeeting);
 $('whiteboard').addEventListener('click', openBoard);
-$('managerRoom').addEventListener('click', () => { $('manager').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('manager').focus({ preventScroll: true }); });
+$('managerRoom').addEventListener('click', goManager);
 for (const b of document.querySelectorAll('[data-settings]')) b.addEventListener('click', () => { $('token').value = ''; $('tokenError').textContent = ''; $('tokenState').textContent = getToken() ? '這台裝置已經存有金鑰。' : '這台裝置還沒有金鑰。'; $('removeToken').hidden = !getToken(); $('settings').showModal(); });
 for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', () => b.closest('dialog').close());
 $('tokenForm').addEventListener('submit', (e) => {
@@ -133,11 +142,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && !d
 setInterval(() => { if (!document.hidden && !demo) refresh(); }, EVERY);
 
 refresh();
-createScene({ canvas: $('canvas'), overlay: $('overlay'), onAgent: openAgent }).then((s) => {
+createScene({ canvas: $('canvas'), overlay: $('overlay'), onPerson: openPerson }).then((s) => {
   scene = s;
   $('sceneLoading').remove();
   if (data) show();
   // 手機直拿時畫面比螢幕寬，先捲到最需要注意的角色
-  const box = $('scene'), who = AGENTS.find((a) => states?.[a.id].mode === 'waiting');
-  box.scrollLeft = (who ? (states[who.id].inMeeting ? 0.2 : 0.78) : 0.5) * box.scrollWidth - box.clientWidth / 2;
+  const box = $('scene'), who = people.find((p) => p.mode === 'waiting');
+  box.scrollLeft = (who ? s.xOf(who.id) : 0.5) * box.scrollWidth - box.clientWidth / 2;
 }).catch((e) => { console.error(e); $('sceneLoading').textContent = `辦公室畫面載入失敗：${e.message}`; });

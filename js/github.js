@@ -1,5 +1,5 @@
 // 只用 GET 讀取 GitHub。金鑰只存在這台裝置的瀏覽器，只會送到 api.github.com。
-import { toTask, trusted, safeUrl } from './status.js';
+import { toTask, trusted, safeUrl, parseNames } from './status.js';
 
 const API = 'https://api.github.com';
 const KEY = 'ai-office.token';
@@ -47,7 +47,7 @@ export async function loadOffice(token) {
   const repos = (await getAll('/user/repos?affiliation=owner&sort=pushed', token)).filter((r) => !r.archived);
   const since = new Date(Date.now() - DAYS * 86400e3).toISOString();
   const tasks = [], failed = [];
-  let board = null, fatal = null;
+  let board = null, names = {}, fatal = null;
   await pool(repos, 6, async (repo) => {
     if (fatal) return;
     const base = `/repos/${repo.full_name}/issues`;
@@ -56,6 +56,10 @@ export async function loadOffice(token) {
       const closed = await getAll(`${base}?state=closed&since=${since}`, token);
       for (const raw of [...open, ...closed]) {
         if (!trusted(raw, repo)) continue;
+        if (repo.private && raw.state === 'open' && raw.labels.some((l) => l.name === '專案簡稱')) {
+          names = { ...names, ...parseNames(raw.body) };
+          continue;
+        }
         if (repo.private && raw.state === 'open' && raw.labels.some((l) => l.name === '白板')) {
           if (!board || raw.updated_at > board.updated) board = { title: raw.title, body: raw.body || '', url: safeUrl(raw.html_url), updated: raw.updated_at };
           continue;
@@ -70,7 +74,7 @@ export async function loadOffice(token) {
     }
   });
   if (fatal) throw fatal;
-  return { tasks, board, failed, repoCount: repos.length };
+  return { tasks, board, names, failed, repoCount: repos.length };
 }
 
 // 沒有金鑰時的示範內容（全部是假的）
@@ -80,11 +84,13 @@ export function demoOffice() {
   return {
     failed: [], repoCount: 0,
     board: { title: '注意事項（示範）', body: '- 這裡會顯示你寫的工作規則\n- 備份位置：GitHub、G 槽\n- 每個專案開發都要遵守', url: null, updated: now },
+    names: {},
     tasks: [
-      mk(1, { title: '首頁要用哪一種配色？', status: 'answer', agent: 'claude-code' }),
-      mk(2, { title: '整理設定頁', status: 'working', agent: 'codex' }),
-      mk(3, { title: '新遊戲構想', status: 'done', agent: 'claude', kind: '會議', isMeeting: true, closed: now }),
-      mk(4, { title: '修正手機版按鈕', status: 'done', agent: 'codex', kind: 'PR', closed: now }),
+      mk(1, { title: '首頁要用哪一種配色？', status: 'answer', agent: 'claude-code', repo: '日語' }),
+      mk(2, { title: '整理設定頁', status: 'working', agent: 'codex', repo: '記帳' }),
+      mk(3, { title: '加上排行榜', status: 'working', agent: 'claude-code', repo: '小遊戲' }),
+      mk(4, { title: '畫新的封面圖', status: 'working', agent: 'chatgpt', repo: '小遊戲' }),
+      mk(5, { title: '修正手機版按鈕', status: 'done', agent: 'codex', kind: 'PR', repo: '記帳', closed: now }),
     ],
   };
 }

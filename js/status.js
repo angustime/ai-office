@@ -1,12 +1,16 @@
 // 把 GitHub 的工作單（issue）和 PR 轉成辦公室看得懂的狀態。純計算，不碰畫面，方便測試。
 export const AGENTS = [
-  { id: 'claude', name: 'Claude', color: '#AD623D', team: 'meeting', chat: 'https://claude.ai/new' },
-  { id: 'chatgpt', name: 'ChatGPT', color: '#416A5C', team: 'meeting', chat: 'https://chatgpt.com/' },
-  { id: 'gemini', name: 'Gemini', color: '#435E87', team: 'meeting', chat: 'https://gemini.google.com/app' },
-  { id: 'muse', name: 'Muse', color: '#765786', team: 'meeting', chat: 'https://www.meta.ai/' },
-  { id: 'codex', name: 'Codex', color: '#42464D', team: 'desk', chat: 'https://chatgpt.com/codex' },
-  { id: 'claude-code', name: 'Claude Code', color: '#9D4628', team: 'desk', chat: 'https://claude.ai/code' },
+  { id: 'claude', name: 'Claude', color: '#AD623D', chat: 'https://claude.ai/new' },
+  { id: 'chatgpt', name: 'ChatGPT', color: '#416A5C', chat: 'https://chatgpt.com/' },
+  { id: 'gemini', name: 'Gemini', color: '#435E87', chat: 'https://gemini.google.com/app' },
+  { id: 'codex', name: 'Codex', color: '#42464D', chat: 'https://chatgpt.com/codex' },
+  { id: 'claude-code', name: 'Claude Code', color: '#9D4628', chat: 'https://claude.ai/code' },
 ];
+const BOSS = { id: 'angus', name: 'Angus', color: '#3D352F' };
+
+// 常駐人物用的圖；做專案的人從 WORKER_LOOKS 挑
+const LOOKS = { angus: 'codex', claude: 'claude', chatgpt: 'chatgpt', gemini: 'gemini' };
+export const WORKER_LOOKS = ['muse', 'claude-code'];
 
 export const STATUS = {
   answer: { text: '等你回答', rank: 0 },
@@ -15,6 +19,7 @@ export const STATUS = {
   working: { text: '工作中', rank: 2 },
   meeting: { text: '討論中', rank: 2 },
   todo: { text: '待開始', rank: 3 },
+  off: { text: '已收工', rank: 3 },
   done: { text: '完成', rank: 4 },
 };
 export const NEEDS_ANGUS = new Set(['answer', 'decide', 'review']);
@@ -56,7 +61,7 @@ export function agentOf(raw) {
 export function toTask(raw, repo) {
   const labels = (raw.labels || []).map((l) => String(l.name ?? l).trim());
   const isPR = !!raw.pull_request;
-  if (labels.includes('白板')) return null;
+  if (labels.includes('白板') || labels.includes('專案簡稱')) return null;
   const isMeeting = !isPR && labels.includes('會議');
   let status;
   if (raw.state === 'closed') {
@@ -67,6 +72,7 @@ export function toTask(raw, repo) {
   else if (labels.includes('等你拍板')) status = 'decide';
   else if (labels.includes('等你審核')) status = 'review';
   else if (isMeeting) status = 'meeting';
+  else if (labels.includes('收工') && (!isPR || raw.draft)) status = 'off';
   else if (labels.includes('工作中')) status = 'working';
   else if (isPR) status = raw.draft ? 'working' : 'review';
   else status = 'todo';
@@ -78,6 +84,7 @@ export function toTask(raw, repo) {
     kind: isMeeting ? '會議' : isPR ? 'PR' : '工作單',
     isMeeting,
     status,
+    off: labels.includes('收工'), // 收工：人先離開，等你處理的事仍留在清單
     agent: agentOf(raw) || (isMeeting ? 'claude' : null),
     url: safeUrl(raw.html_url),
     chat: linkAfter(raw.body, '對話'),
@@ -98,23 +105,58 @@ export function sortTasks(tasks) {
   return [...tasks].sort((a, b) => STATUS[a.status].rank - STATUS[b.status].rank || (a.updated < b.updated ? 1 : -1));
 }
 
-// 每位角色現在該做什麼
-export function agentStates(tasks, now = Date.now()) {
-  const sorted = sortTasks(tasks);
-  const meetingOn = sorted.some((t) => t.isMeeting && t.status !== 'done');
-  const out = {};
-  for (const a of AGENTS) {
-    const mine = sorted.filter((t) => t.agent === a.id);
-    const waiting = mine.filter((t) => NEEDS_ANGUS.has(t.status));
-    const working = mine.filter((t) => t.status === 'working');
-    const justDone = mine.filter((t) => t.status === 'done' && now - Date.parse(t.closed || t.updated) < 24 * 3600e3);
-    const inMeeting = meetingOn && a.team === 'meeting';
-    let mode = 'idle', task = null, count = 0;
-    if (waiting.length) { mode = 'waiting'; task = waiting[0]; count = waiting.length; }
-    else if (working.length) { mode = 'working'; task = working[0]; count = working.length; }
-    else if (inMeeting) { mode = 'meeting'; task = sorted.find((t) => t.isMeeting && t.status !== 'done'); count = 1; }
-    else if (justDone.length) { mode = 'done'; task = justDone[0]; count = justDone.length; }
-    out[a.id] = { mode, task, count, inMeeting, tasks: mine };
+// 「nihongo_daily：日語」這種對照，一行一個
+export function parseNames(body) {
+  const names = {};
+  for (const line of (body || '').split('\n')) {
+    const m = /^[\s\-*]*([\w.-]+)\s*[：:]\s*(.+?)\s*$/.exec(line);
+    if (m) names[m[1].toLowerCase()] = m[2];
   }
-  return out;
+  return names;
+}
+export const projectName = (repo, names = {}) => names[repo.toLowerCase()] || repo;
+
+export function hash(text) {
+  let h = 7;
+  for (const c of text) h = (h * 31 + c.codePointAt(0)) >>> 0;
+  return h;
+}
+
+const ON_DESK = new Set(['answer', 'decide', 'review', 'working']);
+
+// 辦公室裡現在有誰、在哪裡、做什麼
+export function officePeople(tasks, names = {}) {
+  const sorted = sortTasks(tasks);
+  const meeting = sorted.find((t) => t.isMeeting && t.status !== 'done' && !t.off);
+  const desk = sorted.filter((t) => !t.isMeeting && !t.off && t.agent && ON_DESK.has(t.status));
+  const summary = (list) => {
+    const waiting = list.filter((t) => NEEDS_ANGUS.has(t.status));
+    return waiting.length ? { mode: 'waiting', task: waiting[0], count: waiting.length } : { mode: 'working', task: list[0], count: list.length };
+  };
+
+  const people = [{ ...BOSS, look: LOOKS.angus, place: meeting ? 'meeting' : 'office', mode: meeting ? 'meeting' : 'idle', task: null, count: sorted.filter((t) => NEEDS_ANGUS.has(t.status)).length, tasks: [] }];
+
+  // 固定三位：開會優先，其次是自己接的工作（例如 ChatGPT 生圖），都沒有就自由活動
+  for (const a of AGENTS.filter((x) => LOOKS[x.id])) {
+    const mine = desk.filter((t) => t.agent === a.id);
+    const inMeeting = sorted.filter((t) => t === meeting && t.agent === a.id && NEEDS_ANGUS.has(t.status));
+    let state = { place: 'free', mode: 'idle', task: null, count: 0 };
+    if (meeting) state = { place: 'meeting', ...(inMeeting.length ? summary(inMeeting) : { mode: 'meeting', task: meeting, count: 1 }) };
+    else if (mine.length) state = { place: 'desk', project: projectName(mine[0].repo, names), ...summary(mine) };
+    people.push({ ...a, look: LOOKS[a.id], ...state, tasks: sorted.filter((t) => t.agent === a.id) });
+  }
+
+  // 做專案的人：一個專案一張桌子（同一專案兩種工具同時做，就各坐一張）
+  const groups = new Map();
+  for (const t of desk) {
+    if (LOOKS[t.agent]) continue;
+    const key = `${t.repo}/${t.agent}`;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(t);
+  }
+  for (const [key, list] of groups) {
+    const a = AGENTS.find((x) => x.id === list[0].agent);
+    people.push({ ...a, id: key, look: WORKER_LOOKS[hash(key) % WORKER_LOOKS.length], place: 'desk', project: projectName(list[0].repo, names), ...summary(list), tasks: list });
+  }
+  return people;
 }

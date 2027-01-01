@@ -1,8 +1,8 @@
 // 執行：node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toTask, trusted, safeUrl, linkAfter, mainLink, agentStates, agentOf } from '../js/status.js';
-import { NODES, route, MEETING_SEATS, DESKS, WAIT_SPOTS, STROLL_SPOTS } from '../js/map.js';
+import { toTask, trusted, safeUrl, linkAfter, mainLink, officePeople, parseNames, agentOf, WORKER_LOOKS } from '../js/status.js';
+import { NODES, route, MEETING_SEATS, DESKS, STROLL_SPOTS } from '../js/map.js';
 import { loadOffice } from '../js/github.js';
 
 const repo = { name: 'demo', full_name: 'me/demo', private: true };
@@ -60,17 +60,46 @@ test('公開儲存庫不採信陌生人開的單', () => {
   assert.equal(trusted(issue({ author_association: 'NONE', user: { login: 'claude[bot]', type: 'Bot' } }), pub), true);
 });
 
-test('角色狀態：等你處理優先，開會時四位討論成員都進會議室', () => {
-  const t = (n, labels) => toTask(issue({ number: n, labels: L(...labels) }), repo);
-  const s = agentStates([t(1, ['Codex', '工作中']), t(2, ['Codex', '等你回答']), t(3, ['會議'])]);
-  assert.equal(s.codex.mode, 'waiting');
-  assert.equal(s['claude-code'].mode, 'idle');
-  for (const id of ['claude', 'chatgpt', 'gemini', 'muse']) assert.equal(s[id].mode, 'meeting');
-  assert.equal(s.codex.inMeeting, false);
+const task = (n, labels, r = repo, o = {}) => toTask(issue({ number: n, labels: L(...labels), ...o }), r);
+const named = (name) => ({ ...repo, name, full_name: 'me/' + name });
+const who = (list, id) => list.find((p) => p.id === id);
+
+test('平常只有四位，沒有人坐在辦公桌', () => {
+  const p = officePeople([task(1, ['Codex']), task(2, [], repo, { state: 'closed', state_reason: 'completed', closed_at: now })]);
+  assert.deepEqual(p.map((x) => x.id), ['angus', 'claude', 'chatgpt', 'gemini']);
+  assert.equal(who(p, 'angus').place, 'office');
+});
+
+test('一個專案一張桌子，名牌有專案簡稱和工具名稱', () => {
+  const p = officePeople([task(1, ['Claude Code', '工作中'], named('aa')), task(2, ['Claude Code', '等你回答'], named('aa')), task(3, ['Codex', '工作中'], named('bb'))], parseNames('- aa：日語\n- bb: 台彩'));
+  const w = p.filter((x) => x.place === 'desk');
+  assert.deepEqual(w.map((x) => [x.project, x.name, x.mode]).sort(), [['台彩', 'Codex', 'working'], ['日語', 'Claude Code', 'waiting']]);
+  assert.ok(w.every((x) => WORKER_LOOKS.includes(x.look)));
+});
+
+test('說收工就離開，但等你審核的事仍留在清單', () => {
+  assert.equal(officePeople([task(1, ['Codex', '工作中', '收工'])]).length, 4);
+  const t = task(2, ['Codex', '等你審核', '收工']);
+  assert.equal(t.status, 'review');
+  assert.equal(officePeople([t]).length, 4);
+  assert.equal(task(3, ['工作中', '收工']).status, 'off');
+});
+
+test('ChatGPT 接到工作會自己坐一張桌子', () => {
+  const c = who(officePeople([task(1, ['ChatGPT', '工作中'])]), 'chatgpt');
+  assert.equal(c.place, 'desk');
+  assert.equal(c.project, 'demo');
+});
+
+test('開會時固定四位進會議室，做專案的人留在座位', () => {
+  const p = officePeople([task(1, ['會議', '等你拍板']), task(2, ['Codex', '工作中']), task(3, ['ChatGPT', '工作中'])]);
+  for (const id of ['angus', 'claude', 'chatgpt', 'gemini']) assert.equal(who(p, id).place, 'meeting');
+  assert.equal(who(p, 'claude').mode, 'waiting');
+  assert.equal(who(p, 'demo/codex').place, 'desk');
 });
 
 test('每個地點都走得到', () => {
-  const spots = [...Object.values(MEETING_SEATS), ...Object.values(DESKS), ...WAIT_SPOTS, ...STROLL_SPOTS, 'WC', 'CF1', 'CF2'];
+  const spots = [...Object.values(MEETING_SEATS), ...DESKS, ...STROLL_SPOTS, 'BOSS', 'EX', 'WC', 'CF1', 'CF2'];
   for (const a of Object.keys(NODES)) for (const b of spots) if (a !== b) assert.ok(route(a, b).length, `${a}→${b}`);
 });
 
