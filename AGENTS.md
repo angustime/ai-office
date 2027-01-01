@@ -1,0 +1,50 @@
+# AI虛擬辦公室（ai-office）專案規則
+
+## 專案是什麼
+把 GitHub 工作單和 PR 的狀態畫成一間 AI 辦公室的網頁，給 Angus 自己在手機和電腦上看。
+
+## 位置
+- 本機：C:\projects\ai-office
+- GitHub：https://github.com/angustime/ai-office（公開）
+- G 槽：G:\我的雲端硬碟\AI_Projects_Backup\AI虛擬辦公室_ai-office
+- 正式網址：https://angustime.github.io/ai-office/
+- 推上 main 會不會自動更新網站：會
+- 會議單和白板：https://github.com/angustime/ai-office-notes（私人）
+
+## 開工（必做）
+執行 `node scripts/check-latest.mjs`，比較本機、GitHub、G 槽，確認是最新版才能開始。版本不同先更新到最新版；有衝突先問我。再讀 WORKLOG.md 最上方。
+
+## 收工（必做）
+`node --test` → 更新 WORKLOG.md → 提交 → `node scripts/backup.mjs`（推上 GitHub、完整快照存到 G 槽）→ 回報結果。
+
+## 在外面用手機（雲端）修改時
+G 槽連不上不用停。不做 G 槽備份，改在 WORKLOG.md 最上方加「待辦：G 槽備份尚未更新」，不可以說已備份。
+
+## 開發總覽
+新增網站、工具、軟體或服務時，更新「我的開發專案總覽.xlsx」中本專案的工作頁。
+
+## 不在 GitHub 上的必要檔案
+美術原檔：G:\我的雲端硬碟\AI 辦公室\美術素材 v5（定稿）。專案內是轉成 WebP 的版本。
+
+## 這是公開儲存庫
+- 不可以寫入金鑰、密碼、個人信箱，也不可以寫入其他私人專案的工作單內容。
+- 提交用的信箱是 GitHub 的 noreply 信箱，不要改成個人信箱。
+
+## 已決定的事
+- 2027-01-02：儲存庫公開，網頁用唯讀金鑰讀取。原因：免費方案的 GitHub Pages 需要公開，私人專案內容不能外流。
+- 2027-01-02：金鑰只有讀取權限。白板和會議單用 GitHub 頁面編輯，網頁不寫入資料。
+- 2027-01-02：會議用 GitHub 會議單表示狀態，紀錄留在 Google 雲端硬碟。
+- 2027-01-02：白板寫所有專案都要遵守的工作規則，手機和電腦要同步。
+- 不使用付費 API。不用框架和套件，直接用瀏覽器執行。
+
+## 程式在哪裡
+- `js/status.js`：標籤和 PR 轉成狀態的規則（改規則時要一起改測試和 README）
+- `js/github.js`：讀取 GitHub
+- `js/map.js`：走道、座位、前景遮罩的座標（以 1920×1080 背景為準）
+- `js/scene.js`：角色動作和畫面
+- `js/main.js`：清單、視窗、設定
+
+## 一定要先問我
+新增套件或服務、刪除檔案或資料、改變規格、花錢、公開、正式發布或送審。
+
+完整規則：G:\我的雲端硬碟\AI_Projects_Backup\新專案開發規則.md

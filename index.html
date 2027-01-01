@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src https://api.github.com; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#fbe6da">
+<title>AI 虛擬辦公室</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2366715a'/%3E%3Cpath d='M7 20h18M10 20v5M22 20v5M12 9h9v8h-9z' stroke='%23fff6ee' stroke-width='2.4' fill='none'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>AI 虛擬辦公室</h1>
+  <p id="sync" role="status"></p>
+  <button id="refresh" type="button">重新整理</button>
+  <button type="button" data-settings>設定</button>
+</header>
+<p id="demo" hidden>這是示範畫面，內容都是假的。<button type="button" data-settings>貼上唯讀金鑰</button>後會顯示真正的工作。</p>
+<main>
+  <section id="scene" aria-label="辦公室">
+    <div id="stage">
+      <canvas id="canvas" aria-hidden="true"></canvas>
+      <button id="meetingRoom" class="room" type="button" aria-label="會議室"></button>
+      <button id="managerRoom" class="room" type="button" aria-label="Angus 的主管室"><span id="roomCount" class="count" hidden></span></button>
+      <button id="whiteboard" class="room" type="button" aria-label="注意事項白板"></button>
+      <div id="overlay"></div>
+      <p id="sceneLoading">辦公室準備中…</p>
+    </div>
+  </section>
+  <div id="lists">
+    <section id="manager" tabindex="-1">
+      <h2>主管室：等你拍板 <span id="needCount" class="count" hidden></span></h2>
+      <ul id="need" class="tasks"></ul>
+    </section>
+    <section><h2>進行中</h2><ul id="active" class="tasks"></ul></section>
+    <section><h2>最近完成</h2><ul id="done" class="tasks"></ul></section>
+  </div>
+</main>
+
+<dialog id="dialog" aria-labelledby="dialogTitle">
+  <h2 id="dialogTitle"></h2>
+  <div id="dialogBody"></div>
+  <button type="button" data-close>關閉</button>
+</dialog>
+
+<dialog id="settings" aria-labelledby="settingsTitle">
+  <h2 id="settingsTitle">GitHub 唯讀金鑰</h2>
+  <p id="tokenState"></p>
+  <ol>
+    <li>打開 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub 的金鑰頁</a>，名稱填 ai-office，選一個到期日。</li>
+    <li>Repository access 選 All repositories。</li>
+    <li>Permissions 加入 Issues 和 Pull requests，兩項都選 Read-only。</li>
+    <li>產生後複製，貼到下面。</li>
+  </ol>
+  <form id="tokenForm">
+    <label for="token">金鑰</label>
+    <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">
+    <p id="tokenError" role="alert"></p>
+    <p class="hint">金鑰只存在這台裝置的瀏覽器，只會送到 GitHub。不要在公用電腦使用。</p>
+    <button class="button" type="submit">儲存</button>
+    <button id="removeToken" type="button">移除這台裝置的金鑰</button>
+    <button type="button" data-close>取消</button>
+  </form>
+</dialog>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
