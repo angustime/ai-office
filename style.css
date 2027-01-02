@@ -120,3 +120,10 @@ summary { min-height: 32px; cursor: pointer; color: var(--soft); font-size: .9re
 .plan .job { margin: 10px 0; padding-top: 10px; border-top: 1px solid var(--line); }
 .plan .job select { margin-top: 6px; }
 .plan .skip { opacity: .5; }
+.days { display: flex; gap: 8px; margin: 10px 0; }
+.days input { flex: 1; min-width: 0; min-height: 44px; padding: 0 10px; font: inherit; color: inherit; background: #fff; border: 1px solid var(--soft); border-radius: 8px; }
+.days button { flex: none; }
+.today .hint { margin: 4px 0 0; }
+.today time { white-space: nowrap; }
+.today li { gap: 12px; }
+.today time { width: auto; min-width: 3.2em; }

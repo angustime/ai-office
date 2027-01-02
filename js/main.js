@@ -1,7 +1,8 @@
 import { AGENTS, CODERS, STATUS, NEEDS_ANGUS, officePeople, projectName, sortTasks, linkAfter } from './status.js';
-import { getToken, setToken, clearToken, loadOffice, demoOffice, loadReport, reply, noteDispatch, addToBoard, saveBoard, assign, boardRepo } from './github.js';
+import { getToken, setToken, clearToken, loadOffice, demoOffice, loadReport, loadHistory, reply, noteDispatch, addToBoard, saveBoard, assign, boardRepo } from './github.js';
 import { qr } from './qr.js';
 import { PREVIEW_PORT, isAuto } from './auto.js';
+import { dayOf, shiftDay, onDay, search } from './diary.js';
 import { AFTER, CONTROL, FULL, MANNERS, MEMBERS, PLAN, ROUNDS, clean, nextUp, projectMark, projectOf, splitRound, stageName, taskText, unpackPlan } from './rules.js';
 import { appChoices, deviceOf } from './apps.js';
 import { createScene } from './scene.js';
@@ -515,20 +516,64 @@ function openRules() {
   openDialog('會議議事規則', section('出一題，自動跑完三輪', list('ol', rounds)), section('會後派工', list('ul', AFTER)), section('程式會做到的', list('ul', CONTROL)), section('每一位都要遵守', list('ul', MANNERS)), el('p', 'hint', '這就是會議室實際執行的規則。要修改，請到 Claude Code 對話說。'));
 }
 
-// 今天有動靜的工作，新的在上面。資料來自各專案的工作單
-function openToday() {
-  const day = (at) => new Date(at).toDateString(), at = (t) => t.closed || t.updated;
-  const list = data.tasks.filter((t) => at(t) && day(at(t)) === new Date().toDateString()).sort((a, b) => (at(a) < at(b) ? 1 : -1));
-  const count = (f) => list.filter(f).length, rows = el('ul', 'today');
-  rows.append(...list.map((t) => {
-    const li = el('li', `s-${t.status}`), box = el('div'), open = button(t.title, 'title', () => openTask(t)), meta = el('p', 'meta');
+// 工作日誌：預設今天；可以翻到任何一天，或搜尋以前的工作和對話。紀錄都在各專案的工作單裡，不會過期
+let history = null;
+async function readHistory() {
+  if (history && Date.now() - history.read < 300e3) return history;
+  history = { ...(await loadHistory(getToken(), data.repos)), read: Date.now() };
+  return history;
+}
+function openToday(day = dayOf(Date.now()), words = '') {
+  const today = dayOf(Date.now()), rows = el('ul', 'today'), sum = el('p', 'meta'), back = () => { const w = find.value.trim(); openToday(date.value, w && shown === w ? w : ''); };
+  const date = el('input'), find = el('input'), prev = button('前一天', '', () => show1(shiftDay(date.value, -1))), next = button('後一天', '', () => show1(shiftDay(date.value, 1)));
+  let turn = 0, shown = '';
+  sum.setAttribute('role', 'status');
+  date.type = 'date'; date.max = today; date.setAttribute('aria-label', '日期');
+  date.addEventListener('change', () => { if (date.value) show1(date.value > today ? today : date.value); });
+  find.type = 'search'; find.placeholder = '搜尋以前的工作和對話'; find.setAttribute('aria-label', find.placeholder);
+  const draw = (list, time) => rows.replaceChildren(...list.map(({ task: t, at, part }) => {
+    const li = el('li', `s-${t.status}`), box = el('div'), meta = el('p', 'meta');
     meta.append(el('b', 'tag', STATUS[t.status].text), t.isMeeting ? ' 會議室' : ` ${AGENTS.find((a) => a.id === t.agent)?.name || '未指派'}・${projectName(t.repo, data.names)}`);
-    box.append(open, meta);
-    li.append(el('time', '', new Date(at(t)).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false })), box);
+    box.append(button(t.title, 'title', () => { openTask(data.tasks.find((x) => x.id === t.id) || t); $('dialogBody').prepend(button('回到工作日誌', '', back)); }), meta);
+    if (part) box.append(el('p', 'hint', part));
+    li.append(el('time', '', time(new Date(at))), box);
     return li;
   }));
-  const title = new Date().toLocaleDateString('zh-TW', { month: 'long', day: 'numeric', weekday: 'long' });
-  openDialog('今日工作日誌', el('p', 'meta', `${title}・完成 ${count((t) => t.status === 'done')} 件，進行中 ${count((t) => t.status !== 'done' && !NEEDS_ANGUS.has(t.status))} 件，等你 ${count((t) => NEEDS_ANGUS.has(t.status))} 件`), list.length ? rows : el('p', 'empty', '今天還沒有工作紀錄。'), el('p', 'hint', '點標題看內容。時間是最後一次更新的時間。'));
+  const old = async (pick) => {
+    const mine = ++turn;
+    rows.replaceChildren(); sum.textContent = demo ? '示範畫面沒有以前的紀錄。' : '讀取中…';
+    if (demo) return null;
+    try { const h = await readHistory(); return mine === turn ? { list: pick(h.list), miss: h.failed.length ? `（${h.failed.length} 個專案讀不到）` : '' } : null; } catch (e) { console.error(e); if (mine === turn) sum.textContent = `讀不到以前的紀錄：${e.message}`; return null; }
+  };
+  async function show1(d) {
+    date.value = d; next.disabled = d >= today; shown = '';
+    const [y, m, n] = d.split('-').map(Number), title = new Date(y, m - 1, n).toLocaleDateString('zh-TW', { year: 'numeric', month: 'long', day: 'numeric', weekday: 'long' });
+    let list, miss = '';
+    if (d === today) { turn++; const at = (t) => t.closed || t.updated; list = data.tasks.filter((t) => at(t) && dayOf(at(t)) === d).map((t) => ({ task: t, at: at(t) })).sort((a, b) => (a.at < b.at ? 1 : -1)); } else {
+      const r = await old((h) => onDay(h, d));
+      if (!r) return;
+      ({ list, miss } = r);
+    }
+    const count = (f) => list.filter((x) => f(x.task)).length;
+    sum.textContent = list.length ? `${title}・完成 ${count((t) => t.status === 'done')} 件，進行中 ${count((t) => t.status !== 'done' && !NEEDS_ANGUS.has(t.status))} 件，等你 ${count((t) => NEEDS_ANGUS.has(t.status))} 件${miss}` : `${title}・沒有工作紀錄。${miss}`;
+    draw(list, (x) => x.toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false }));
+  }
+  async function look() {
+    const w = find.value.trim();
+    if (!w) { show1(date.value); return; }
+    const r = await old((h) => search(h, w));
+    if (!r) return;
+    shown = w;
+    sum.textContent = `「${w}」找到 ${r.list.length} 件${r.list.length > 50 ? '，先列出最近的 50 件' : ''}${r.miss}`;
+    draw(r.list.slice(0, 50), (x) => x.toLocaleDateString('zh-TW', { year: '2-digit', month: 'numeric', day: 'numeric' }));
+  }
+  const days = el('div', 'days'), form = el('form', 'days'), go = el('button', '', '搜尋');
+  days.append(prev, date, next);
+  form.append(find, go);
+  form.addEventListener('submit', (e) => { e.preventDefault(); look(); });
+  openDialog('工作日誌', form, days, sum, rows, el('p', 'hint', '點標題看完整內容。紀錄會一直保存，可以用日期或關鍵字找。'));
+  find.value = words;
+  if (words) { date.value = day; next.disabled = day >= today; look(); } else show1(day);
 }
 
 function openBoard() {

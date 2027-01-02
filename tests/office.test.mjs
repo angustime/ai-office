@@ -2,7 +2,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { toTask, trusted, safeUrl, linkAfter, officePeople, parseNames, agentOf } from '../js/status.js';
-import { NODES, route, MEETING_SEATS, OWN_SEATS, DESKS } from '../js/map.js';
+import { dayOf, shiftDay, onDay, search } from '../js/diary.js';
+import { walk, clear } from '../js/walk.js';
+import { NODES, OBSTACLES, MEETING_SEATS, OWN_SEATS, DESKS } from '../js/map.js';
 import { loadOffice, loadReport, reply, addToBoard, saveBoard, assign, boardRepo } from '../js/github.js';
 import { appChoices, deviceOf } from '../js/apps.js';
 
@@ -105,8 +107,47 @@ test('開會時固定四位進會議室，做專案的人留在座位', () => {
 });
 
 test('每個地點都走得到', () => {
-  const spots = [...Object.values(MEETING_SEATS), ...DESKS, ...Object.values(OWN_SEATS), 'V', 'EX', 'WC', 'CF1', 'CF2'];
-  for (const a of Object.keys(NODES)) for (const b of spots) if (a !== b) assert.ok(route(a, b).length, `${a}→${b}`);
+  const spots = [...Object.values(MEETING_SEATS), ...DESKS, ...Object.values(OWN_SEATS), 'V', 'EX', 'WC', 'WCI', 'CF1', 'CF2'];
+  for (const a of Object.keys(NODES)) for (const b of spots) if (a !== b) assert.ok(walk(a, b).length, `${a}→${b}`);
+});
+
+test('工作日誌：翻到某一天、搜尋以前的對話', () => {
+  const at = (d, h) => new Date(2026, 11, d, h).toISOString(), x = (title, notes, closed = null) => ({ task: { title }, notes, closed });
+  const list = [
+    x('平板', [{ at: at(1, 9), text: '**Angus 交代：**\n\n【三輪討論】\n平板一天用多久' }, { at: at(3, 10), text: '**Claude 回報：**\n\n【第一輪】\n建議 [兒科醫學會](https://example.com/abc) 每天一小時' }], at(5, 8)),
+    x('按鈕', [{ at: at(3, 12), text: '改按鈕顏色' }]),
+  ];
+  assert.deepEqual(onDay(list, dayOf(at(3, 1))).map((r) => r.task.title), ['按鈕', '平板']);
+  assert.deepEqual(onDay(list, dayOf(at(5, 1))).map((r) => r.task.title), ['平板']);
+  assert.equal(onDay(list, dayOf(at(4, 1))).length, 0);
+  assert.equal(shiftDay('2027-01-01', -1), '2026-12-31');
+  const [hit] = search(list, '平板 一小時');
+  assert.equal(hit.task.title, '平板');
+  assert.ok(hit.part.includes('一小時'));
+  assert.ok(search(list, '醫學會')[0].part.includes('兒科醫學會 每天一小時'));
+  assert.equal(search(list, 'example.com').length, 0);
+  assert.equal(search(list, '  ').length, 0);
+  assert.ok(!search(list, '多久')[0].part.includes('三輪討論'));
+});
+
+test('走路會避開桌子、白板和牆，進房間一定走門', () => {
+  for (const poly of OBSTACLES) for (let i = 0; i < poly.length; i++) {
+    const [p, q, r] = [0, 1, 2].map((k) => poly[(i + k) % poly.length]);
+    assert.ok((q[0] - p[0]) * (r[1] - q[1]) - (q[1] - p[1]) * (r[0] - q[0]) > 0, '障礙物要是凸的、照順時針');
+  }
+  const rooms = { meeting: ['DI', 'K1', 'S1', 'S2', 'S3', 'S4', 'F1', 'F2'], manager: ['MI', 'V', 'MS', 'MB', 'MC', 'BOSS'], washroom: ['WCI'] };
+  const roomOf = (n) => Object.keys(rooms).find((r) => rooms[r].includes(n)) || null;
+  const check = (start, steps, name) => {
+    let at = start;
+    for (const s of steps) { if (s.hall) assert.ok(clear(at, [s.x, s.y]), `${name} 撞到東西：${at}→${s.x},${s.y}`); at = [s.x, s.y]; }
+  };
+  for (const a of Object.keys(NODES)) for (const b of Object.keys(NODES)) {
+    if (a === b) continue;
+    const steps = walk(a, b), doors = steps.map((s) => s.door).filter(Boolean);
+    check(NODES[a], steps, `${a}→${b}`);
+    assert.deepEqual(doors, roomOf(a) === roomOf(b) ? [] : [roomOf(a), roomOf(b)].filter(Boolean), `${a}→${b}`);
+  }
+  check([700, 700], walk([700, 700], 'S1'), '走到一半改去開會');
 });
 
 test('讀取 GitHub：只用 GET、白板只認私人儲存庫、單一專案失敗不影響其他', async (ctx) => {

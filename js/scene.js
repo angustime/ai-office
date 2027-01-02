@@ -1,7 +1,9 @@
 // 辦公室畫面：用 canvas 畫背景、角色和前景；名牌和對話框用 HTML，才能點。
-import { W, H, NODES, FOREGROUND, BOARDS, route, MEETING_SEATS, OWN_SEATS, DESKS, SEATED } from './map.js';
+import { W, H, NODES, FOREGROUND, BOARDS, DOORS, depthOf, MEETING_SEATS, OWN_SEATS, DESKS, SEATED } from './map.js';
 import { STATUS, hash } from './status.js';
 import { drawAquarium } from './aquarium.js';
+import { walk } from './walk.js';
+import { createDoors, splitWall } from './doors.js';
 
 const SCALE = 0.58, CELL = 256, AX = 128, AY = 224, BACK_CUT = 190, SPEED = 95, STEP_MS = 140;
 // 每張角色圖 4 欄 3 列：站、走 1～4、（只有 Claude：坐姿背面）、咖啡、舉手；第 3 列是坐姿
@@ -23,6 +25,9 @@ export async function createScene({ canvas, overlay, onPerson }) {
   const sheets = Object.fromEntries(SHEETS.map((n, i) => [n, images[i]]));
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   const layers = FOREGROUND.map((f) => ({ y: f.y, ...cutOut(bg, f) }));
+  const doors = createDoors(bg);
+  for (const d of DOORS) { const l = layers.find((x) => x.y === d.wall); if (l) Object.assign(l, splitWall(l, d), { door: doors.of(d.id) }); }
+  const inWashroom = (a) => a.y < 340 && a.x > 940 && a.x < 1020;
   const actors = new Map();
   const deskOf = new Map(); // 人 → 座位，在場期間不換位子
   let firstLoad = true;
@@ -47,10 +52,9 @@ export async function createScene({ canvas, overlay, onPerson }) {
   }
 
   function goTo(a, node, onArrive) {
-    // 走到一半改目的地時，先走到原本的下一個點，才不會穿牆
-    const from = a.path.length ? a.path[0] : a.node;
-    const rest = route(from, node);
-    a.path = a.path.length ? [from, ...rest] : rest;
+    // 走到一半改目的地：在走道上就直接重新找路；正在過門或進座位時，先走完這一小段
+    const [now] = a.path;
+    a.path = !now ? walk(a.node, node) : now.hall ? walk([a.x, a.y], node) : [now, ...walk(now.node, node)];
     a.goal = node;
     a.hidden = false;
     a.pose = 'stand';
@@ -82,7 +86,7 @@ export async function createScene({ canvas, overlay, onPerson }) {
     const free = (n) => ![...actors.values()].some((b) => b !== a && b.goal === n);
     const trips = [], coffee = ['CF1', 'CF2'].filter(free);
     if (coffee.length) trips.push(() => visit(a, pick(coffee), 'coffee', 7, 13));
-    if (free('WC')) trips.push(() => visit(a, 'WC', 'stand', 5, 9, true));
+    if (free('WCI')) trips.push(() => visit(a, 'WCI', 'stand', 5, 9, true));
     if (a.id in OWN_SEATS && a.id !== 'angus' && actors.get('angus')?.place === 'seat' && free('V')) trips.push(() => visit(a, 'V', 'stand', 6, 12));
     if (trips.length) pick(trips)();
     else a.until = now + 15000; // 都有人，等一下再去
@@ -168,22 +172,27 @@ export async function createScene({ canvas, overlay, onPerson }) {
 
   function update(a, dt, now) {
     a.t += dt * 1000;
+    a.wait = false;
     if (a.path.length) {
-      const [tx, ty] = NODES[a.path[0]];
+      // 快走到門口就開門；門還沒開好時先停在門前
+      const [to, then] = a.path, door = to.door && doors.of(to.door), soon = door || (then?.door && doors.of(then.door));
+      if (door || (soon && Math.hypot(to.x - a.x, to.y - a.y) < 55)) soon.want = true;
+      if (door && door.open < 0.85 && !a.passing) { a.wait = true; return; }
+      a.passing = !!door;
+      const { x: tx, y: ty } = to;
       const dx = tx - a.x, dy = ty - a.y, d = Math.hypot(dx, dy), step = SPEED * dt;
       if (Math.abs(dx) > 4) a.flip = dx > 0;
       if (d <= step) {
-        a.x = tx; a.y = ty; a.node = a.path.shift();
+        a.x = tx; a.y = ty; a.path.shift(); a.passing = false; if (to.node) a.node = to.node;
         if (!a.path.length) { const f = a.arrive; a.arrive = null; f?.(); }
       } else { a.x += dx / d * step; a.y += dy / d * step; }
     } else if (!a.leaving && now >= a.until) next(a, now);
   }
 
   function drawActor(a) {
-    if (a.hidden) return;
-    const walking = a.path.length > 0;
-    const seated = !walking && SEATED.has(a.node);
-    let frame = walking ? FRAME.walk + Math.floor(a.t / STEP_MS) % 4 : FRAME[a.pose], flip = a.flip, h = CELL;
+    const walking = a.path.length > 0 && !a.wait;
+    const seated = !a.path.length && SEATED.has(a.node);
+    let frame = walking ? FRAME.walk + Math.floor(a.t / STEP_MS) % 4 : FRAME[a.wait ? 'stand' : a.pose], flip = a.flip, h = CELL;
     if (seated) {
       frame = a.node === 'S4' ? FRAME.sitBack : a.mode === 'waiting' ? FRAME.sitRaise
         : a.mode === 'working' ? FRAME.type + (still.matches ? 0 : Math.floor(a.t / 260) % 2) : FRAME.sit;
@@ -231,13 +240,15 @@ export async function createScene({ canvas, overlay, onPerson }) {
     ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
     ctx.drawImage(bg, 0, 0, W, H);
     drawAquarium(ctx, still.matches ? 0 : performance.now());
-    const items = [...BOARDS.map((b) => ({ y: b.base, draw: () => drawBoard(b) })), ...layers.map((l) => ({ y: l.y, draw: () => ctx.drawImage(l.img, l.x, l.top) })), ...[...actors.values()].map((a) => ({ y: a.node === 'S4' && !a.path.length ? 436 : a.y, draw: () => drawActor(a) }))];
+    doors.under(ctx);
+    const all = [...actors.values()], seen = all.filter((a) => !a.hidden && !inWashroom(a));
+    const items = [...BOARDS.map((b) => ({ y: b.base, draw: () => drawBoard(b) })), ...layers.flatMap((l) => (l.door ? [l.wall, ...(l.door.open ? [] : [l.shut])] : [l.img]).map((img) => ({ y: l.y, draw: () => ctx.drawImage(img, l.x, l.top) }))), ...doors.items(ctx, () => all.filter(inWashroom).forEach(drawActor)), ...seen.map((a) => ({ y: a.node === 'S4' && !a.path.length ? 436 : depthOf(a.x, a.y), draw: () => drawActor(a) }))];
     items.sort((p, q) => p.y - q.y).forEach((i) => i.draw());
     for (const a of actors.values()) {
       a.el.style.left = `${a.x / W * 100}%`;
       a.el.style.top = `${a.y / H * 100}%`;
       a.el.style.zIndex = Math.round(a.y) + (a.mode === 'waiting' ? 2000 : 0);
-      a.el.classList.toggle('away', a.hidden);
+      a.el.classList.toggle('away', a.hidden || inWashroom(a));
       a.el.classList.toggle('seated', !a.path.length && SEATED.has(a.node));
       a.el.classList.toggle('at-desk', !a.path.length && /^D\d$/.test(a.node));
       a.el.classList.toggle('on-break', !!a.home && (a.path.length > 0 || a.node !== a.home));
@@ -259,6 +270,7 @@ export async function createScene({ canvas, overlay, onPerson }) {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
     for (const a of [...actors.values()]) update(a, dt, now);
+    doors.tick(dt);
     render();
     requestAnimationFrame(tick);
   });

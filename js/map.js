@@ -2,52 +2,23 @@
 export const W = 1920, H = 1080;
 
 export const NODES = {
-  // 上方走道（窗邊、洗手間、咖啡吧）
-  A1: [638, 400], W1: [575, 445], W2: [520, 560], T0: [720, 390], T1: [777, 392], A2: [860, 392], WC: [985, 378], T2: [1000, 392], A3: [1086, 392], CF1: [1135, 390], CF2: [1205, 390], T3: [1228, 392], A4: [1314, 400], T4: [1340, 402],
-  // 中間走道
-  M0: [500, 705], C1: [592, 705], M1: [777, 705], C2: [856, 705], M2: [1000, 705], C3: [1114, 705], M3: [1228, 705], M35: [1272, 735], C4: [1377, 705], Q: [1490, 640],
-  // 下方走道和出入口
-  B0: [450, 962], B1: [750, 962], B2: [1012, 962], B3: [1273, 962], GATE: [960, 978], EX: [960, 1075],
-  // 八張辦公桌的座位（D1～D4 後排，D5～D8 前排）
+  // 走道上會去的地方：洗手間門口、咖啡吧、兩個房間的門口、大門外
+  WC: [985, 378], CF1: [1135, 390], CF2: [1205, 390], DO: [160, 601], MO: [1462, 448], EX: [960, 1075],
+  // 八張辦公桌的座位（D1～D4 後排，D5～D8 前排）和椅子後面
   D1: [647, 564], D2: [870, 564], D3: [1097, 564], D4: [1325, 564], D5: [602, 839], D6: [868, 839], D7: [1128, 839], D8: [1390, 839],
+  X1: [643, 500], X2: [868, 500], X3: [1095, 500], X4: [1322, 500], X5: [595, 765], X6: [860, 765], X7: [1120, 765], X8: [1382, 765],
+  // 洗手間裡面
+  WCI: [976, 312],
   // 主管室
-  P1: [1440, 485], MO: [1473, 458], MI: [1500, 402], V: [1560, 426], MS: [1503, 345], MB: [1562, 292], MC: [1625, 312], BOSS: [1664, 369],
+  MI: [1512, 404], V: [1560, 426], MS: [1503, 345], MB: [1562, 292], MC: [1625, 312], BOSS: [1664, 369],
   // 會議室
-  L1: [390, 700], DO: [200, 630], DI: [236, 535], K1: [165, 470], S1: [243, 424], S2: [297, 396], S3: [357, 366],
-  F1: [335, 503], F2: [480, 422], S4: [442, 398],
+  DI: [246, 537], K1: [165, 470], S1: [243, 424], S2: [297, 396], S3: [357, 366], F1: [335, 503], F2: [480, 422], S4: [442, 398],
 };
-
-const EDGES = `A1-W1 W1-W2 W2-M0 A1-T0 T0-T1 T1-A2 A2-WC WC-T2 T2-A3 A3-CF1 CF1-CF2 CF2-T3 T3-A4 A4-T4 T4-P1 P1-Q P1-MO MO-MI MI-V MI-MS MS-MB MB-MC MC-BOSS
-A1-D1 A2-D2 A3-D3 A4-D4 C1-D5 C2-D6 C3-D7 C4-D8
-M0-C1 C1-M1 M1-C2 C2-M2 M2-C3 C3-M3 M3-M35 M35-C4 C4-Q B0-B1 B1-B2 B2-B3
-M1-B1 M2-B2 M35-B3 M0-B0 B1-GATE B2-GATE GATE-EX
-M0-L1 L1-DO DO-DI DI-K1 K1-S1 S1-S2 S2-S3 DI-F1 F1-F2 F2-S4`.split(/\s+/).map((e) => e.split('-'));
-
-const dist = (a, b) => Math.hypot(NODES[a][0] - NODES[b][0], NODES[a][1] - NODES[b][1]);
-const GRAPH = {};
-for (const [a, b] of EDGES) {
-  (GRAPH[a] ??= []).push(b);
-  (GRAPH[b] ??= []).push(a);
-}
-
-// 最短路徑（節點很少，直接用最簡單的 Dijkstra）
-export function route(from, to) {
-  const cost = { [from]: 0 }, prev = {}, todo = new Set(Object.keys(NODES));
-  while (todo.size) {
-    let n = null;
-    for (const k of todo) if (cost[k] !== undefined && (n === null || cost[k] < cost[n])) n = k;
-    if (n === null || n === to) break;
-    todo.delete(n);
-    for (const m of GRAPH[n]) {
-      const c = cost[n] + dist(n, m);
-      if (cost[m] === undefined || c < cost[m]) { cost[m] = c; prev[m] = n; }
-    }
-  }
-  if (cost[to] === undefined) return [];
-  const path = [];
-  for (let n = to; n !== from; n = prev[n]) path.unshift(n);
-  return path;
-}
+// 走道上的點，彼此之間由 js/walk.js 自己找路
+export const HALL = ['WC', 'CF1', 'CF2', 'DO', 'MO', 'EX', 'X1', 'X2', 'X3', 'X4', 'X5', 'X6', 'X7', 'X8'];
+// 固定的路：進座位、過門、房間裡面
+export const EDGES = `X1-D1 X2-D2 X3-D3 X4-D4 X5-D5 X6-D6 X7-D7 X8-D8 WC-WCI MO-MI DO-DI
+MI-V MI-MS MS-MB MB-MC MC-BOSS DI-K1 K1-S1 S1-S2 S2-S3 DI-F1 F1-F2 F2-S4`.split(/\s+/).map((e) => e.split('-'));
 
 export const MEETING_SEATS = { chatgpt: 'S1', gemini: 'S2', angus: 'S3', claude: 'S4' };
 // 固定座位：你在主管室，三位 AI 和 Claude Code 在上排，Codex 在下排右邊。其餘三張給多派的人手
@@ -85,9 +56,39 @@ export const FOREGROUND = [
   { y: 625, polys: [[[297, 546], [320, 530], [320, 524], [333, 519], [343, 522], [343, 513], [357, 504], [370, 513], [376, 511], [375, 477], [428, 443], [433, 446], [433, 470], [437, 468], [440, 454], [450, 450], [455, 437], [462, 431], [478, 516], [329, 613], [296, 599]]] }, // 靠牆的矮櫃
 ];
 
+// 會動的門。edge 是要經過門的那段路，hole 是門洞，y 是前後排序（和所在的玻璃牆相同或稍前）
+// 玻璃門：hinge 門軸的地面位置，along 關著時門的方向，out 打開時的方向，handle 和 sill 是原圖裡要補掉的門把和下框
+export const DOORS = [
+  { id: 'meeting', wall: 610, y: 610.5, edge: ['DO', 'DI'], glass: true, hole: [[187, 394], [228, 418], [228, 583], [187, 558]], hinge: [188, 551], along: [40, 25], out: [-41, 24], tall: 154, handle: [218, 484, 228, 528], sill: [187, 543, 228, 568, 14] },
+  { id: 'manager', wall: 430, y: 430.5, edge: ['MO', 'MI'], glass: true, hole: [[1471, 250], [1515, 281], [1515, 442], [1471, 411]], hinge: [1472, 404], along: [43, 29], out: [-40, 33], tall: 152, handle: [1505, 340, 1515, 391], sill: [1471, 395, 1515, 426, 15] },
+  { id: 'washroom', y: 340, edge: ['WC', 'WCI'], hinge: [952, 330], hole: [[952, 203], [1008, 182], [1008, 319], [952, 330]] },
+];
+// 玻璃牆在地上的位置。站在牆外的人要畫在玻璃前面，站在裡面的畫在後面
+const WALLS = [
+  { front: 626, pts: [[78, 492], [270, 603], [281, 611], [666, 360], [705, 360]] },
+  { front: 431, pts: [[1345, 355], [1388, 355], [1692, 552], [1857, 416]] },
+];
+export function depthOf(x, y) {
+  for (const { front, pts } of WALLS) for (let i = 1; i < pts.length; i++) {
+    const [x1, y1] = pts[i - 1], [x2, y2] = pts[i];
+    if (x >= x1 && x < x2) return y > y1 + (y2 - y1) * (x - x1) / (x2 - x1) ? Math.max(y, front) : y;
+  }
+  return y;
+}
+
 // 白板由程式畫：板面位置，base 是腳架著地的位置。點的範圍在 style.css（#whiteboard、#rulesBoard、#todayBoard）
 export const BOARDS = [
   { title: '會議議事規則', x: 691, y: 385, w: 140, h: 68, base: 492 },
   { title: '注意事項', x: 914, y: 385, w: 140, h: 68, base: 492 },
   { title: '今日工作日誌', x: 1137, y: 385, w: 140, h: 68, base: 492 },
+];
+
+// 走道上不能踩的範圍（已經留了人的寬度）。都要是凸多邊形、照順時針寫
+const DESK = [[562, 520], [640, 506], [764, 522], [764, 604], [678, 640], [572, 612]];
+export const OBSTACLES = [
+  ...['D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'D8'].map((d) => shift(DESK, NODES[d][0] - NODES.D1[0], NODES[d][1] - NODES.D1[1])),
+  ...BOARDS.map(({ x, w, base }) => [[x - 10, base - 16], [x + w + 10, base - 16], [x + w + 10, base + 6], [x - 10, base + 6]]),
+  [[40, 340], [690, 340], [692, 392], [520, 545], [338, 664], [262, 652], [40, 517]], // 會議室和矮櫃
+  [[1362, 340], [1890, 340], [1890, 430], [1692, 580], [1362, 364]], // 主管室
+  [[600, 0], [1420, 0], [1420, 370], [600, 370]], // 後面的牆、魚缸、洗手間、咖啡吧
 ];

@@ -32,9 +32,9 @@ async function call(method, path, token, body) {
   throw new ApiError(res.status, `GitHub 回應錯誤（${res.status}）`);
 }
 
-async function getAll(path, token) {
+async function getAll(path, token, max = 5) {
   const all = [];
-  for (let page = 1; page <= 5; page++) {
+  for (let page = 1; page <= max; page++) {
     const part = await get(`${path}&per_page=100&page=${page}`, token);
     all.push(...part);
     if (part.length < 100) break;
@@ -89,6 +89,27 @@ export async function loadOffice(token, prev = null, only = []) {
     return { ...prev, tasks: [...prev.tasks.filter((t) => !again.has(t.repo)), ...tasks], board: board || prev.board, names };
   }
   return { tasks, board, names, failed, repos: repos.map((r) => ({ name: r.name, full: r.full_name, isPrivate: r.private })) };
+}
+
+// 所有工作單和留言，不限天數。工作日誌翻以前的日期和搜尋時才讀
+export async function loadHistory(token, repos) {
+  const list = [], failed = [];
+  await pool(repos, 4, async (r) => {
+    const repo = { name: r.name, full_name: r.full, private: r.isPrivate }, base = `/repos/${r.full}/issues`;
+    try {
+      const [issues, comments] = await Promise.all([getAll(`${base}?state=all`, token, 30), getAll(`${base}/comments?sort=created&direction=desc`, token, 30)]);
+      const of = new Map();
+      for (const c of comments) if (trusted(c, repo)) { const n = c.issue_url.split('/').pop(); of.set(n, [{ at: c.created_at, text: c.body || '' }, ...(of.get(n) || [])]); }
+      for (const raw of issues) {
+        const t = trusted(raw, repo) && toTask(raw, repo);
+        if (t) list.push({ task: t, notes: [{ at: raw.created_at, text: raw.body || '' }, ...(of.get(String(raw.number)) || [])], closed: raw.closed_at });
+      }
+    } catch (e) {
+      if (e.status === 401 || e.status === 429 || e.status === 0) throw e;
+      failed.push(r.name);
+    }
+  });
+  return { list, failed };
 }
 
 const MINE = '**Angus 回覆：**';
