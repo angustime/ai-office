@@ -1,5 +1,5 @@
 // 自動開工：在家裡電腦背後執行。讀 Angus 在辦公室網頁交代的事和回覆，叫對應的 AI 去做，做完舉手。
-// 只用 Claude 和 ChatGPT 方案的登入，不用 API 金鑰。寫程式的在獨立副本裡改，Angus 按「可以」才上線。
+// 只用 Claude、ChatGPT 和 Google 帳號的登入，不用 API 金鑰。寫程式的在獨立副本裡改，Angus 按「可以」才上線。
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -10,7 +10,7 @@ import { NOTES, PREVIEW_PORT, isAuto } from '../js/auto.js';
 
 const OWNER = 'angustime', MINE = '**Angus 回覆：**', NEW = '**Angus 交代：**';
 const WAIT = ['等你回答', '等你拍板', '等你審核'], MARK = '自動開工';
-const NAMES = { claude: 'Claude', chatgpt: 'ChatGPT', codex: 'Codex', 'claude-code': 'Claude Code' };
+const NAMES = { claude: 'Claude', chatgpt: 'ChatGPT', gemini: 'Gemini', codex: 'Codex', 'claude-code': 'Claude Code' };
 const EVERY = 20e3, LIMIT = 30 * 60e3, SETTLE = 5000;
 const SELF = fileURLToPath(import.meta.url), MAIN = resolve(SELF, '../..');
 const HOME = join(homedir(), 'AI_Projects_Tools', 'office'), STATE = process.env.AI_OFFICE_STATE || join(HOME, 'state.json');
@@ -45,6 +45,14 @@ export function parseReport(text) {
   return { label: ask ? '等你回答' : '等你審核', text: t.replace(/^[\s#]*(\*\*)?【(完成|等你回答)】\1\s*/, '').trim().slice(0, 60000) || '（沒有回報內容）' };
 }
 
+// Gemini 的輸出：一行一個事件，最後是 result
+export function geminiResult(rows, session, err = '', exit = 0) {
+  const end = rows.findLast((r) => r.event === 'result'), r = end?.result || end || {};
+  const id = r.conversation_id || rows.find((x) => x.conversation_id)?.conversation_id || session;
+  if (r.status !== 'SUCCESS' || !r.response?.trim()) throw new Error(r.error?.message || (typeof r.error === 'string' && r.error) || err.trim().slice(-300) || `Gemini 沒有回答（${r.status || exit}）`);
+  return { session: id, text: r.response };
+}
+
 export function firstPrompt({ agent, mode, repo, cfg = {}, title, body, history, words }) {
   const rules = [
     `你是 Angus 的「AI 虛擬辦公室」裡的 ${NAMES[agent]}。Angus 在網頁上派工作給你，也在網頁上看你的回報並回覆。`,
@@ -75,7 +83,7 @@ export function firstPrompt({ agent, mode, repo, cfg = {}, title, body, history,
 const log = (text) => { try { const f = join(HOME, 'log.txt'); if (existsSync(f) && statSync(f).size > 1e6) renameSync(f, join(HOME, 'log-old.txt')); appendFileSync(f, `${new Date().toLocaleString('zh-TW')} ${text}\n`); } catch { /* 記錄不了就算了 */ } };
 const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
 // 拿掉所有金鑰類的環境變數，確保只用方案登入
-const cleanEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ANTHROPIC|CLAUDE|OPENAI|CODEX|GEMINI|GOOGLE|GH|GITHUB)_?/i.test(k))), AI_OFFICE_WORKER: '1' });
+const cleanEnv = () => ({ ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(ANTHROPIC|CLAUDE|OPENAI|CODEX|GEMINI|GOOGLE|AGY|GH|GITHUB)_?/i.test(k))), AI_OFFICE_WORKER: '1' });
 const run = (cmd, args, opt = {}) => new Promise((ok, no) => execFile(cmd, args, { encoding: 'utf8', windowsHide: true, timeout: 5 * 60e3, maxBuffer: 2e7, ...opt }, (e, out, err) => (e ? no(Object.assign(e, { out: `${out}\n${err}` })) : ok(out))));
 // 不執行副本裡的 git 掛勾
 const git = (dir, ...a) => run('git', ['-c', 'core.hooksPath=NUL', '-c', 'core.fsmonitor=false', '-C', dir, ...a]);
@@ -116,8 +124,13 @@ const codexExe = () => {
   return list[0];
 };
 // 每次開工前確認是方案登入，不是 API 金鑰
-async function checkLogin(codex) {
-  if (codex) {
+async function checkLogin(agent) {
+  if (agent === 'gemini') {
+    if (!existsSync(agyExe) || !existsSync(GEMINI)) throw new Error('這台電腦還沒裝好 Gemini 的自動開工');
+    const own = (() => { try { return JSON.parse(readFileSync(join(homedir(), '.gemini', 'antigravity-cli', 'settings.json'), 'utf8')); } catch { return {}; } })();
+    if (own.modelProvider || own.useG1Credits) throw new Error('Gemini 的設定改成會另外收費的方式，為了避免花錢，先不開工');
+    await run(agyExe, ['login', '--status'], { env: cleanEnv() }).catch(() => { throw new Error('Gemini 需要重新登入 Google 帳號，請到 Claude Code 對話說一聲'); });
+  } else if (agent === 'codex' || agent === 'chatgpt') {
     const a = JSON.parse(readFileSync(join(homedir(), '.codex', 'auth.json'), 'utf8'));
     if (a.auth_mode !== 'chatgpt' || a.OPENAI_API_KEY) throw new Error('ChatGPT 不是用方案登入，為了避免另外收費，先不開工');
   } else {
@@ -126,12 +139,18 @@ async function checkLogin(codex) {
   }
 }
 const claudeExe = join(homedir(), '.local', 'bin', 'claude.exe');
+// Gemini 用 Google 的 Antigravity CLI。GEMINI 設定檔：只准讀網頁，不准碰檔案、執行指令或超額扣點數
+const agyExe = join(process.env.LOCALAPPDATA || '', 'agy', 'bin', 'agy.exe'), GEMINI = join(HOME, 'gemini.json');
 
 const running = new Map(); // 工作單 → 執行中的程式
 export function ask(job, prompt, cwd, session) {
-  const code = job.mode === 'code', codex = job.agent === 'codex' || job.agent === 'chatgpt', out = join(HOME, `out-${job.repo}-${job.number}.txt`);
+  const code = job.mode === 'code', gemini = job.agent === 'gemini', codex = job.agent === 'codex' || job.agent === 'chatgpt', out = join(HOME, `out-${job.repo}-${job.number}.txt`);
   let cmd, args;
-  if (codex) {
+  if (gemini) {
+    cmd = agyExe;
+    args = ['--input-format', 'stream-json', '--output-format', 'stream-json', '--no-server', '--settings', GEMINI, ...(session ? ['--conversation', session] : [])];
+    prompt = `${JSON.stringify({ event: 'user', message: { content: prompt } })}\n`;
+  } else if (codex) {
     cmd = codexExe();
     const off = ['apps', 'plugins', 'computer_use', 'browser_use', 'in_app_browser', 'hooks', 'image_generation', ...(code ? [] : ['shell_tool', 'unified_exec'])].flatMap((f) => ['--disable', f]);
     args = ['exec', ...(session ? ['resume', session] : []), '--json', '--skip-git-repo-check', '--ignore-user-config', '--web-search', code ? 'disabled' : 'live', ...off,
@@ -158,8 +177,9 @@ export function ask(job, prompt, cwd, session) {
       clearTimeout(timer);
       if (stopped) { no(Object.assign(new Error(stopped), { stopped: true })); return; }
       try {
-        if (codex) {
-          const rows = text.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+        const rows = text.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
+        if (gemini) ok(geminiResult(rows, session, err, exit));
+        else if (codex) {
           const id = rows.find((r) => r.type === 'thread.started')?.thread_id || session;
           const bad = rows.findLast((r) => r.type === 'turn.failed' || r.type === 'error');
           const result = existsSync(out) ? readFileSync(out, 'utf8') : '';
@@ -230,7 +250,7 @@ export async function work(job, words) {
   try {
     if (memo.tries > 2) throw new Error('連續兩次做到一半中斷');
     await setLabels(job, ['工作中']);
-    await checkLogin(job.agent === 'codex' || job.agent === 'chatgpt');
+    await checkLogin(job.agent);
     const code = job.mode === 'code';
     if (code && !job.cfg) throw new Error('這個專案還沒有開放自動開工，請到 Claude Code 對話處理');
     const cwd = code ? await prepareCopy(job) : join(HOME, 'desk');

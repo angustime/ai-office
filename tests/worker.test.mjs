@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newWords, newFails, parseReport, agentOf, firstPrompt, PROTECTED } from '../scripts/worker.mjs';
+import { geminiResult, newWords, newFails, parseReport, agentOf, firstPrompt, PROTECTED } from '../scripts/worker.mjs';
 import { isAuto } from '../js/auto.js';
 
 const old = '2027-01-02T00:00:00Z', now = Date.parse('2027-01-02T01:00:00Z');
@@ -52,4 +52,12 @@ test('本來就會失敗的測試不算，有新的失敗才擋', () => {
   assert.match(newFails(out('缺檔案', '新壞掉'), ['缺檔案']), /新壞掉/);
   assert.match(newFails(out('新壞掉')), /新壞掉/);
   assert.equal(newFails('', ['缺檔案']), '測試沒有通過'); // 整個跑不起來也要擋
+});
+
+test('Gemini 的輸出：拿到回答和對話編號，失敗要說原因', () => {
+  const init = { event: 'init', conversation_id: 'abc' };
+  assert.deepEqual(geminiResult([init, { event: 'result', result: { status: 'SUCCESS', response: '好了' } }]), { session: 'abc', text: '好了' });
+  assert.deepEqual(geminiResult([{ event: 'result', conversation_id: 'x', status: 'SUCCESS', response: '好' }]), { session: 'x', text: '好' });
+  assert.throws(() => geminiResult([init, { event: 'result', result: { status: 'ERROR', error: '額度用完' } }]), /額度用完/);
+  assert.throws(() => geminiResult([], null, 'authentication required', 1), /authentication required/);
 });
