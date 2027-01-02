@@ -38,7 +38,7 @@ a { color: #4a5a3c; }
 .name { text-align: center; line-height: 1.35; }
 .on-break .bubble.working { visibility: hidden; }
 .seated .name { top: calc(var(--u) * -30); }
-.seated.at-desk .name { top: calc(var(--u) * 34 - 18px); }
+.seated.at-desk .name { top: calc(var(--u) * 47 - 18px); }
 .seated .hit { height: calc(var(--u) * 84); }
 .bubble { position: absolute; bottom: calc(var(--u) * 120); transform: translateX(-50%); padding: 3px 9px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); font-size: 12px; line-height: 1.45; white-space: nowrap; }
 .bubble a, .bubble a + span, .bubble > span { display: block; color: inherit; text-decoration: none; }

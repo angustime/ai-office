@@ -3,9 +3,9 @@ import { W, H, NODES, FOREGROUND, BOARD, route, MEETING_SEATS, OWN_SEATS, DESKS,
 import { STATUS, mainLink, hash } from './status.js';
 
 const SCALE = 0.58, CELL = 256, AX = 128, AY = 224, SPEED = 95, STEP_MS = 140;
-const FRAME = { stand: 0, walk: 1, typing: 5, coffee: 6, raise: 7 };
-const SEAT_CUT = 150; // 坐著時只畫到腰部（素材格子內的 y）
-const SHEETS = ['claude', 'chatgpt', 'gemini', 'muse', 'codex', 'claude-code'];
+// 每張角色圖 4 欄 3 列：站、走 1～4、（只有 Claude：坐姿背面）、咖啡、舉手；第 3 列是坐姿
+const FRAME = { stand: 0, walk: 1, sitBack: 5, coffee: 6, raise: 7, sit: 8, type: 9, sitRaise: 11 };
+const SHEETS = ['claude', 'chatgpt', 'gemini', 'angus', 'worker-1', 'worker-2'];
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const rand = (a, b) => a + Math.random() * (b - a);
 
@@ -180,15 +180,18 @@ export async function createScene({ canvas, overlay, onPerson }) {
   function drawActor(a) {
     if (a.hidden) return;
     const walking = a.path.length > 0;
-    const frame = walking ? FRAME.walk + Math.floor(a.t / STEP_MS) % 4 : FRAME[a.pose];
     const seated = !walking && SEATED.has(a.node);
-    const h = seated ? SEAT_CUT : CELL;
-    const bob = !walking && a.mode === 'working' && !still.matches ? Math.sin(a.t / 160) * 1.2 : 0;
+    let frame = walking ? FRAME.walk + Math.floor(a.t / STEP_MS) % 4 : FRAME[a.pose], flip = a.flip;
+    if (seated) {
+      frame = a.node === 'S4' ? FRAME.sitBack : a.mode === 'waiting' ? FRAME.sitRaise
+        : a.mode === 'working' ? FRAME.type + (still.matches ? 0 : Math.floor(a.t / 260) % 2) : FRAME.sit;
+      flip = a.id === 'angus' && a.node !== 'BOSS'; // 坐姿圖：Angus 朝左下，其他人朝右下
+    }
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, (1070 - a.y) / 70)); // 走出大門時淡出
-    ctx.translate(a.x, a.y + bob);
-    ctx.scale(a.flip ? -SCALE : SCALE, SCALE);
-    ctx.drawImage(a.sheet, frame % 4 * CELL, Math.floor(frame / 4) * CELL, CELL, h, -AX, -AY, CELL, h);
+    ctx.translate(a.x, a.y);
+    ctx.scale(flip ? -SCALE : SCALE, SCALE);
+    ctx.drawImage(a.sheet, frame % 4 * CELL, Math.floor(frame / 4) * CELL, CELL, CELL, -AX, -AY, CELL, CELL);
     ctx.restore();
   }
 
@@ -252,7 +255,7 @@ export async function createScene({ canvas, overlay, onPerson }) {
   function render() {
     ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
     ctx.drawImage(bg, 0, 0, W, H);
-    const items = [{ y: BOARD.base, draw: drawBoard }, ...layers.map((l) => ({ y: l.y, draw: () => ctx.drawImage(l.img, l.x, l.top) })), ...[...actors.values()].map((a) => ({ y: a.y, draw: () => drawActor(a) }))];
+    const items = [{ y: BOARD.base, draw: drawBoard }, ...layers.map((l) => ({ y: l.y, draw: () => ctx.drawImage(l.img, l.x, l.top) })), ...[...actors.values()].map((a) => ({ y: a.node === 'S4' && !a.path.length ? 436 : a.y, draw: () => drawActor(a) }))];
     items.sort((p, q) => p.y - q.y).forEach((i) => i.draw());
     for (const a of actors.values()) {
       a.el.style.left = `${a.x / W * 100}%`;
@@ -260,7 +263,7 @@ export async function createScene({ canvas, overlay, onPerson }) {
       a.el.style.zIndex = Math.round(a.y) + (a.mode === 'waiting' ? 2000 : 0);
       a.el.classList.toggle('away', a.hidden);
       a.el.classList.toggle('seated', !a.path.length && SEATED.has(a.node));
-      a.el.classList.toggle('at-desk', !a.path.length && DESKS.includes(a.node));
+      a.el.classList.toggle('at-desk', !a.path.length && /^D\d$/.test(a.node));
       a.el.classList.toggle('on-break', !!a.home && (a.path.length > 0 || a.node !== a.home));
     }
   }

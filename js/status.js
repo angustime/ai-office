@@ -9,8 +9,8 @@ export const AGENTS = [
 const BOSS = { id: 'angus', name: 'Angus', color: '#3D352F' };
 
 // 常駐人物用的圖；做專案的人從 WORKER_LOOKS 挑
-const LOOKS = { angus: 'codex', claude: 'claude', chatgpt: 'chatgpt', gemini: 'gemini' };
-export const WORKER_LOOKS = ['muse', 'claude-code'];
+const LOOKS = { angus: 'angus', claude: 'claude', chatgpt: 'chatgpt', gemini: 'gemini' };
+export const WORKER_LOOKS = ['worker-1', 'worker-2'];
 
 export const STATUS = {
   answer: { text: '等你回答', rank: 0 },
