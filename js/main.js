@@ -450,7 +450,11 @@ function openRoom(t) {
         const first = count < 0, more = list.length !== count; count = list.length; seen = now2;
         chat.replaceChildren(...list.flatMap((x, i) => [...(x.no && x.no !== list[i - 1]?.no ? [el('h3', 'round', stageName(x.no))] : []), bubble(x, i, list)]));
         // 停在最新一則的開頭，長的發言才不用往回捲
-        if (first ? list.length > 1 : more) { state.scrollIntoView({ block: 'nearest' }); chat.lastElementChild.scrollIntoView({ block: 'nearest' }); }
+        if (first ? list.length > 1 : more) {
+          state.scrollIntoView({ block: 'nearest' });
+          const top = chat.lastElementChild.getBoundingClientRect().top - $('dialog').getBoundingClientRect().top - 12;
+          if (top < 0) $('dialog').scrollTop += top;
+        }
       }
     } catch (e) { console.error(e); state.textContent = `讀不到內容：${e.message}`; } finally { busy = false; }
   }
