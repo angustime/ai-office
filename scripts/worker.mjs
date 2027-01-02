@@ -50,7 +50,25 @@ export function geminiResult(rows, session, err = '', exit = 0) {
   const end = rows.findLast((r) => r.event === 'result'), r = end?.result || end || {};
   const id = r.conversation_id || rows.find((x) => x.conversation_id)?.conversation_id || session;
   if (r.status !== 'SUCCESS' || !r.response?.trim()) throw new Error(r.error?.message || (typeof r.error === 'string' && r.error) || err.trim().slice(-300) || `Gemini 沒有回答（${r.status || exit}）`);
-  return { session: id, text: r.response };
+  // 中途說的話也會接在一起，只留最後一段回報
+  const cut = [...r.response.matchAll(/^[\s*#]*【(完成|等你回答)】/gm)].at(-1)?.index || 0;
+  return { session: id, text: r.response.slice(cut).trim() };
+}
+
+// Gemini 的來源是 Google 轉址，換成真正的網址；換不到就只留網站名稱
+export async function realLinks(text, get = fetch) {
+  const found = [...new Set(text.match(/https:\/\/vertexaisearch\.cloud\.google\.com\/grounding-api-redirect\/[\w=-]+/g) || [])].slice(0, 30);
+  const real = await Promise.all(found.map(async (u) => {
+    try {
+      const to = new URL((await get(u, { redirect: 'manual', signal: AbortSignal.timeout(8000) })).headers.get('location'));
+      return to.protocol === 'https:' ? to.href.replaceAll('(', '%28').replaceAll(')', '%29') : '';
+    } catch { return ''; }
+  }));
+  found.forEach((u, i) => {
+    if (!real[i]) text = text.replace(/\[([^\]]*)\]\(([^)]*)\)/g, (all, name, to) => to === u ? name : all);
+    text = text.replace(new RegExp(`${u}(?![\\w=-])`, 'g'), () => real[i]);
+  });
+  return text;
 }
 
 export function firstPrompt({ agent, mode, repo, cfg = {}, title, body, history, words }) {
@@ -74,6 +92,7 @@ export function firstPrompt({ agent, mode, repo, cfg = {}, title, body, history,
     '你可以上網查資料，不能讀寫這台電腦的檔案，也不能傳圖片或檔案給 Angus。需要這些時直接說明做不到。',
     '查到的重要事實要附來源，寫成 [網站名稱](網址)。會變動的資訊要寫日期。分清楚查證過的事實和你的推測。',
     '不提供個人化的投資建議，不做任何交易、註冊或送出表單。',
+    ...(agent === 'gemini' ? ['你這次只能用網路搜尋。不要執行指令、派分身、設定排程或提醒、產生圖片。來源網址只寫搜尋結果裡真的看到的；不確定網址就只寫網站名稱，不要猜。'] : []),
   );
   const past = history.length ? `\n\n這張工作單之前的紀錄：\n${history.join('\n---\n')}` : '';
   return `${rules.map((r) => `- ${r}`).join('\n')}\n\n工作：${title}${body ? `\n${body}` : ''}${past}\n\nAngus 現在說：\n${words}`;
@@ -178,7 +197,7 @@ export function ask(job, prompt, cwd, session) {
       if (stopped) { no(Object.assign(new Error(stopped), { stopped: true })); return; }
       try {
         const rows = text.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
-        if (gemini) ok(geminiResult(rows, session, err, exit));
+        if (gemini) { const a = geminiResult(rows, session, err, exit); realLinks(a.text).then((text) => ok({ ...a, text }), no); }
         else if (codex) {
           const id = rows.find((r) => r.type === 'thread.started')?.thread_id || session;
           const bad = rows.findLast((r) => r.type === 'turn.failed' || r.type === 'error');

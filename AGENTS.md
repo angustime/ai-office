@@ -69,6 +69,7 @@ G 槽連不上不用停。不做 G 槽備份，改在 WORKLOG.md 最上方加「
 - 2027-01-02：Angus 同意把自動開工開放到其他專案。各專案的測試、預覽和備份方式寫在這台電腦的 `AI_Projects_Tools\office\projects.json`（備份在本專案的 G 槽資料夾），不寫進公開的儲存庫。新專案要加進去才會自動開工。
 - 2027-01-02：按「可以」只會合併和備份；推上去會自動更新的網站才會跟著更新。其他專案的發布、安裝到裝置、APP 打包，仍到 Claude Code 對話處理。
 - 2027-01-02：自動開工只用方案登入，不用 API 金鑰；要另外收費就不做。改好的內容等 Angus 按「可以，上線並完成」才上線。
+- 2027-01-02：Angus 同意安裝 Google 的 Antigravity CLI，讓 Gemini 也能自動開工。只用免費額度，不開超額點數；只能上網查資料，權限寫在這台電腦的 `AI_Projects_Tools\office\gemini.json`，不可放寬。「Enable Telemetry」由 Angus 關閉。
 - 不使用付費 API。不用框架和套件，直接用瀏覽器執行。
 
 ## 程式在哪裡

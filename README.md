@@ -12,8 +12,7 @@
 - 坐一陣子會自己去喝咖啡或上洗手間，再回座位。有事要問 Angus 時會留在座位舉手。
 - **對話框**：點人物、對話框或清單標題，直接看回報、輸入回覆，或標成完成，不用到 GitHub。也可以在這裡交代新工作；Claude Code 和 Codex 要選專案。
 - **打開 AI App**：電腦優先開桌面版，手機優先開手機版，也可以選網頁版。在電腦上按「手機版」會出現 QR code，用手機掃。Gemini 桌面版不能從網頁打開。
-- **派工**：點 ChatGPT、Claude（查資料、回答問題）或 Codex、Claude Code（改專案的程式，要選專案）交代工作，家裡電腦會自己叫它開工，做完舉手。回覆後會接著做，直到按「可以，這件完成」。見下方「自動開工」。
-- Gemini 還不能自動開工：回覆存進工作單，要到 App 貼上。
+- **派工**：點 ChatGPT、Claude、Gemini（查資料、回答問題）或 Codex、Claude Code（改專案的程式，要選專案）交代工作，家裡電腦會自己叫它開工，做完舉手。回覆後會接著做，直到按「可以，這件完成」。見下方「自動開工」。
 - **會議室**：有會議時，Angus、ChatGPT、Claude、Gemini 固定參加。
 - ChatGPT、Claude、Gemini 接到工作單時（例如請 ChatGPT 生圖），在自己的位子工作，名牌加上專案簡稱。
 - **主管室清單**：等你回答、等你拍板、等你審核的事。
@@ -64,7 +63,7 @@
 
 | 人物 | 能做什麼 | 限制 |
 |---|---|---|
-| ChatGPT、Claude | 上網查資料、回答問題 | 不能讀寫電腦的檔案，不能傳圖片 |
+| ChatGPT、Claude、Gemini | 上網查資料、回答問題 | 不能讀寫電腦的檔案，不能傳圖片 |
 | Codex、Claude Code | 修改選定的專案 | 在獨立副本裡改，不能寫入別的資料夾 |
 
 - 同一張工作單是同一段對話，AI 記得前面說過的話。每位一次做一件，不同人可以同時做。
@@ -73,6 +72,8 @@
 - 改到備份、發布、登入、套件或規則檔時不能從網頁核准，要到 Claude Code 對話處理。
 - 各專案的設定在 `AI_Projects_Tools\office\projects.json`（備份在 G 槽本專案的資料夾）。新專案要加進去才會自動開工。
 - 使用 Claude 和 ChatGPT 方案的額度，不用 API 金鑰。額度用完會舉手說明。Claude 的「額外用量」要保持關閉，才不會另外收費：https://claude.ai/settings/usage
+- Gemini 用 Google 官方的 Antigravity CLI（`%LOCALAPPDATA%\agy\bin\agy.exe`）和 Google 帳號的免費額度，每週重算。權限寫在這台電腦的 `AI_Projects_Tools\office\gemini.json`：不能讀寫檔案、不能執行指令、不會超額扣點數。換電腦時要重新安裝、登入，並在 `/config` 把 Enable Telemetry 關掉。
+- Google 仍會為了提供服務和安全使用部分內容，不要請 Gemini 處理公司資料、個人資料或密碼。
 - 電腦關機或睡眠時不會動，開機後補做（7 天內的）。
 - 單次最多 30 分鐘，超過會停下來舉手。
 - 記錄在 `AI_Projects_Tools\office\log.txt`。「不做了」關閉的工作，副本留在 `AI_Projects_Tools\office\copies`。

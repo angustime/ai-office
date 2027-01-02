@@ -288,6 +288,7 @@ function newWork(a) {
     });
     nodes.push(pick, warn);
   }
+  if (a.id === 'gemini') nodes.push(el('p', 'hint', '內容會送到 Google，不要寫公司資料、個人資料或密碼。'));
   nodes.push(writer(`new/${a.id}`, `要請 ${a.name} 做什麼？`, [{ text: '送出', cls: 'button', run: async (w) => {
     if (coder && !pick.value) throw new Error('請先選專案');
     const full = coder ? pick.value : boardRepo(data.board);

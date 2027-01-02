@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { geminiResult, newWords, newFails, parseReport, agentOf, firstPrompt, PROTECTED } from '../scripts/worker.mjs';
+import { geminiResult, realLinks, newWords, newFails, parseReport, agentOf, firstPrompt, PROTECTED } from '../scripts/worker.mjs';
 import { isAuto } from '../js/auto.js';
 
 const old = '2027-01-02T00:00:00Z', now = Date.parse('2027-01-02T01:00:00Z');
@@ -33,7 +33,7 @@ test('誰在哪個專案可以自動開工', () => {
   assert.equal(agentOf(['工作中', 'Claude Code']), 'claude-code');
   assert.ok(isAuto('ai-office', 'codex') && isAuto('ai-office-notes', 'chatgpt'));
   assert.ok(isAuto('b', 'claude-code') && !isAuto('b', 'chatgpt') && !isAuto('ai-office-notes', 'codex'));
-  assert.ok(!isAuto('ai-office-notes', 'gemini') && !isAuto('ai-office', null));
+  assert.ok(isAuto('ai-office-notes', 'gemini') && !isAuto('ai-office', 'gemini') && !isAuto('ai-office', null));
 });
 
 test('派工程式和規則檔不能自動上線，一般檔案可以', () => {
@@ -58,6 +58,13 @@ test('Gemini 的輸出：拿到回答和對話編號，失敗要說原因', () =
   const init = { event: 'init', conversation_id: 'abc' };
   assert.deepEqual(geminiResult([init, { event: 'result', result: { status: 'SUCCESS', response: '好了' } }]), { session: 'abc', text: '好了' });
   assert.deepEqual(geminiResult([{ event: 'result', conversation_id: 'x', status: 'SUCCESS', response: '好' }]), { session: 'x', text: '好' });
+  assert.equal(geminiResult([init, { event: 'result', result: { status: 'SUCCESS', response: '先查一下\n【等你回答】\n問題\n【完成】\n查好了' } }]).text, '【完成】\n查好了');
   assert.throws(() => geminiResult([init, { event: 'result', result: { status: 'ERROR', error: '額度用完' } }]), /額度用完/);
   assert.throws(() => geminiResult([], null, 'authentication required', 1), /authentication required/);
+});
+
+test('Gemini 的轉址換成真正的網址，換不到只留名稱', async () => {
+  const g = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/';
+  const get = async (u) => ({ headers: new Headers(u.endsWith('ok=') ? { location: 'https://a.tw/x(1)' } : {}) });
+  assert.equal(await realLinks(`[甲](${g}ok=) [乙](${g}no) [丙](https://b.tw)`, get), '[甲](https://a.tw/x%281%29) 乙 [丙](https://b.tw)');
 });
