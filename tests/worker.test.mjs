@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { geminiResult, realLinks, newWords, newFails, parseReport, agentOf, firstPrompt, PROTECTED, meetingPrompt, talkOf } from '../scripts/worker.mjs';
 import { isAuto } from '../js/auto.js';
-import { FULL, MANNERS, nextUp, plan, speakers, splitRound } from '../js/rules.js';
+import { FULL, MANNERS, PLAN, clean, nextUp, packPlan, parsePlan, plan, projectMark, projectOf, speakers, splitRound, unpackPlan } from '../js/rules.js';
 
 const old = '2027-01-02T00:00:00Z', now = Date.parse('2027-01-02T01:00:00Z');
 const c = (id, body, login = 'angustime', created_at = old) => ({ id, body, created_at, user: { login } });
@@ -109,4 +109,27 @@ test('白板上的規矩原文寫進給 AI 的說明，各輪工作不同', () =
   for (const m of MANNERS) assert.ok(p(2).includes(m), m);
   assert.ok(p(1).includes('看不到另外兩位') && p(2).includes('互相檢查') && p(3, true).includes('整理：') && !p(3).includes('整理：'));
   assert.ok(!p(1).includes(FULL));
+});
+
+test('會後派工：選了專案才列分工單，記號不會給人看到', () => {
+  const say = `${projectMark('my-app', true)}${FULL}\n加登入頁`;
+  assert.deepEqual(projectOf(say), { repo: 'my-app', direct: true });
+  assert.equal(projectOf(projectMark('a')).direct, false);
+  assert.equal(clean(say), '加登入頁');
+  assert.equal(plan(FULL, 1, projectOf(say)).length, 10);
+  assert.equal(plan(FULL).length, 9);
+  assert.deepEqual(plan(`${projectMark('a')}${PLAN.mark}\n列出來`), [{ no: 4, agent: 'claude' }]);
+  const done = [1, 2, 3].flatMap((no) => ['Claude', 'ChatGPT', 'Gemini'].map((who) => ({ who, no, text: 'x' })));
+  assert.equal(nextUp([{ who: 'Angus', text: say }, ...done]).no, 4);
+  assert.equal(nextUp([{ who: 'Angus', text: say }, ...done, { who: 'Claude', no: 4, text: 'x' }, { who: '派工', no: 0, text: 'x' }]), null);
+});
+
+test('分工單：最多兩件，存進工作單再讀回來一樣', () => {
+  const one = { title: '改標題', detail: '把 --> 和 <b> 留著', done: '看得到', who: 'codex', why: '簡單' };
+  const p = parsePlan(`好的\n${JSON.stringify({ tasks: [one, { ...one, who: '亂寫' }, one], ask: '' })}`);
+  assert.deepEqual(p.tasks.map((x) => x.who), ['codex', 'claude-code']);
+  const back = unpackPlan(packPlan(p));
+  assert.deepEqual(back.plan, p);
+  assert.ok(back.text.includes('改標題') && !back.text.includes('分工 {'));
+  assert.throws(() => parsePlan('沒有格式'));
 });

@@ -6,6 +6,45 @@ export const ROUNDS = [
   { no: 2, mark: '【第二輪】', name: '第二輪・互相檢查', order: ['chatgpt', 'gemini', 'claude'], about: '指出別人哪裡有問題，核對對方的來源。' },
   { no: 3, mark: '【第三輪】', name: '第三輪・各自結論', order: ['gemini', 'claude', 'chatgpt'], about: '說自己的結論、有沒有改變想法。最後一位整理共識、分歧和要 Angus 決定的事。' },
 ];
+// 會後派工：第三輪結束後（或 Angus 按「列出分工單」時）由 Claude 照討論結果列出，最多兩件
+export const PLAN = { no: 4, mark: '【分工單】', name: '會後派工・分工單', order: ['claude'] };
+export const DIRECT = '【直接派】';
+export const AFTER = [
+  '開會時選了專案，第三輪結束後會列出分工單，最多兩件。',
+  '每件工作由誰做，由 Angus 選：Claude Code、Codex，或不做。',
+  '選「討論完直接派」就照建議的人選自動派工。還有事要 Angus 決定時，會停下來等他。',
+  '公開專案一律要 Angus 先看過，因為分工單別人也看得到。',
+  '做完照舊舉手，Angus 按「可以」才會上線。',
+];
+const STAGES = [...ROUNDS, PLAN];
+export const stageName = (no) => STAGES[no - 1]?.name || '';
+export const projectMark = (repo, direct) => `【派工專案：${repo}】${direct ? DIRECT : ''}`;
+export const projectOf = (text) => { const m = /【派工專案：([\w.-]+)】(【直接派】)?/.exec(text); return m ? { repo: m[1], direct: !!m[2] } : null; };
+// 拿掉給程式看的記號，只留 Angus 寫的話
+export const clean = (text) => [FULL, PLAN.mark, DIRECT].reduce((s, m) => s.replaceAll(m, ''), text).replace(/【派工專案：[^】]*】/g, '').trim();
+
+// AI 列出的分工單 → 整理過的資料。格式不對就丟出錯誤，讓派工程式再試一次
+export function parsePlan(text) {
+  const raw = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)), str = (x, n) => String(x ?? '').trim().slice(0, n);
+  if (!Array.isArray(raw.tasks)) throw new Error('分工單格式不對');
+  return {
+    ask: str(raw.ask, 600), note: str(raw.note, 400),
+    tasks: raw.tasks.slice(0, 2).map((t) => ({ title: str(t.title, 40), detail: str(t.detail, 1500), done: str(t.done, 600), who: t.who === 'codex' ? 'codex' : 'claude-code', why: str(t.why, 200).replace(/claude-code/gi, 'Claude Code').replace(/codex/gi, 'Codex') })).filter((t) => t.title && t.detail),
+  };
+}
+// 存進工作單：前面給人看，最後一行給網頁讀
+export function packPlan(plan) {
+  const name = { codex: 'Codex', 'claude-code': 'Claude Code' };
+  const lines = plan.tasks.flatMap((t, i) => [`**${i + 1}. ${t.title}**`, t.detail, `- 完成標準：${t.done}`, `- 建議人選：${name[t.who]}（${t.why}）`, '']);
+  return [...(lines.length ? lines : ['這次沒有適合派給 code 的工作。']), ...(plan.note ? [plan.note] : []), ...(plan.ask ? [`**派工前要 Angus 先決定：**${plan.ask}`] : []), `<!--分工 ${JSON.stringify(plan).replace(/[<>]/g, (c) => (c === '<' ? '\\u003c' : '\\u003e'))}-->`].join('\n');
+}
+export function unpackPlan(text) {
+  const m = /<!--分工 (.*)-->/.exec(text);
+  try { return { plan: m ? JSON.parse(m[1]) : null, text: text.replace(/<!--分工 .*-->/, '').trim() }; } catch { return { plan: null, text }; }
+}
+// 派給 code 的工作內容。第一行是標題
+export const taskText = (title, detail, done) => [title, detail, done && `完成標準：${done}`].filter(Boolean).join('\n\n');
+
 // 每一位都要遵守，也會原文寫進給他們的說明
 export const MANNERS = [
   '每個重點標明「有來源」、「推論」或「不確定」。',
@@ -29,21 +68,23 @@ export function speakers(text, count = 1) {
   const asked = order.filter((id) => new RegExp(`[@＠]${MEMBERS[id]}(?![a-z])`, 'i').test(text));
   return asked.length ? asked : order;
 }
-// 這次討論的所有發言，照順序。no 是第幾輪，0 代表只問一句
-export function plan(text, count = 1) {
-  return text.includes(FULL) ? ROUNDS.flatMap((r) => r.order.map((agent) => ({ no: r.no, agent }))) : speakers(text, count).map((agent) => ({ no: 0, agent }));
+// 這次討論的所有發言，照順序。no 是第幾輪，0 代表只問一句，4 代表列分工單
+export function plan(text, count = 1, project = null) {
+  const full = text.includes(FULL), steps = full ? ROUNDS.flatMap((r) => r.order.map((agent) => ({ no: r.no, agent }))) : [];
+  if (text.includes(PLAN.mark) || (full && project)) steps.push({ no: PLAN.no, agent: PLAN.order[0] });
+  return steps.length ? steps : speakers(text, count).map((agent) => ({ no: 0, agent }));
 }
 // 拿掉開頭的輪次記號
 export function splitRound(text) {
-  const r = ROUNDS.find((x) => text.startsWith(x.mark));
+  const r = STAGES.find((x) => text.startsWith(x.mark));
   return r ? { no: r.no, text: text.slice(r.mark.length).trim() } : { no: 0, text };
 }
 // 從聊天內容看現在輪到誰。talk：[{ who, no, text }]，由舊到新。沒有人要說話時回傳 null
 export function nextUp(talk) {
-  let left = [], words = [], count = 0;
-  const begin = () => { left = plan(words.join('\n'), count); words = []; };
+  let left = [], words = [], count = 0, project = null;
+  const begin = () => { left = plan(words.join('\n'), count, project); words = []; };
   for (const x of talk) {
-    if (x.who === 'Angus') { words.push(x.text); count++; continue; }
+    if (x.who === 'Angus') { words.push(x.text); count++; project = projectOf(x.text) || project; continue; }
     if (!Object.values(MEMBERS).includes(x.who)) continue;
     if (!left.length && words.length) begin();
     left = left.filter((s) => !(s.no === x.no && MEMBERS[s.agent] === x.who));

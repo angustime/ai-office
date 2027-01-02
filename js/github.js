@@ -1,7 +1,7 @@
 // 讀取和寫入 GitHub。金鑰只存在這台裝置的瀏覽器，只會送到 api.github.com。
 // 只有 Angus 按下送出、新增、儲存時才會寫入。
 import { toTask, trusted, safeUrl, parseNames } from './status.js';
-import { FULL } from './rules.js';
+import { clean } from './rules.js';
 
 const API = 'https://api.github.com';
 const KEY = 'ai-office.token';
@@ -107,7 +107,7 @@ export async function loadReport(task, token) {
     body: (raw.body || '').replace(/^\*\*Angus 交代：\*\*\s*/, ''),
     comments: list.filter((c) => trusted(c, repo)).map((c) => {
       const mine = (c.body || '').startsWith(MINE);
-      return { mine, who: /^\*\*([\w ]+) 回報：\*\*/.exec(c.body || '')?.[1] || '', text: mine ? c.body.slice(MINE.length).trim() : (c.body || '').replace(/^\*\*[\w ]+ 回報：\*\*\s*/, ''), at: c.created_at };
+      return { mine, who: /^\*\*([\w ]+) 回報：\*\*/.exec(c.body || '')?.[1] || ((c.body || '').startsWith('**派工：**') ? '派工' : ''), text: mine ? c.body.slice(MINE.length).trim() : (c.body || '').replace(/^\*\*(?:[\w ]+ 回報|派工)：\*\*\s*/, ''), at: c.created_at };
     }),
   };
 }
@@ -123,6 +123,9 @@ export async function reply(task, text, token, close = false) {
     if (Object.keys(change).length) await call('PATCH', task.api, token, change);
   } catch (e) { e.sent = true; throw e; } // 回覆已經送到，不能叫人再送一次
 }
+
+// 在會議單記下派了哪些工作（不是回覆，不會叫 AI 開工）
+export const noteDispatch = (task, lines, token) => call('POST', `${task.api}/comments`, token, { body: `**派工：**\n\n${lines.join('\n')}` });
 
 // 白板：新增（接在最後）或存整份。整份存檔前確認沒有別的裝置先改過
 export async function addToBoard(board, text, token) {
@@ -142,7 +145,7 @@ export async function saveBoard(board, body, token) {
 // 交代新工作：full 是儲存庫全名。開頭的記號讓 scripts/replies.mjs 認得
 export const boardRepo = (board) => board.api.split('/').slice(2, 4).join('/');
 export async function assign(full, label, text, token) {
-  const title = text.replace(FULL, '').trim().split('\n')[0].trim();
+  const title = clean(text).split('\n')[0].trim();
   const raw = await call('POST', `/repos/${full}/issues`, token, { title: title.length > 40 ? `${title.slice(0, 40)}…` : title, body: `**Angus 交代：**\n\n${text}`, labels: [label] });
   return toTask(raw, { name: full.split('/')[1], full_name: full, private: raw.repository?.private ?? true });
 }

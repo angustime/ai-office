@@ -3,7 +3,7 @@ export const W = 1920, H = 1080;
 
 export const NODES = {
   // 上方走道（窗邊、洗手間、咖啡吧）
-  A1: [638, 400], T0: [720, 390], T1: [777, 392], A2: [860, 392], WC: [985, 378], T2: [1000, 392], A3: [1086, 392], CF1: [1135, 390], CF2: [1205, 390], T3: [1228, 392], A4: [1314, 400], T4: [1340, 402],
+  A1: [638, 400], W1: [575, 445], W2: [520, 560], T0: [720, 390], T1: [777, 392], A2: [860, 392], WC: [985, 378], T2: [1000, 392], A3: [1086, 392], CF1: [1135, 390], CF2: [1205, 390], T3: [1228, 392], A4: [1314, 400], T4: [1340, 402],
   // 中間走道
   M0: [500, 705], C1: [592, 705], M1: [777, 705], C2: [856, 705], M2: [1000, 705], C3: [1114, 705], M3: [1228, 705], M35: [1272, 735], C4: [1377, 705], Q: [1490, 640],
   // 下方走道和出入口
@@ -17,9 +17,9 @@ export const NODES = {
   F1: [335, 503], F2: [480, 422], S4: [442, 398],
 };
 
-const EDGES = `A1-T0 T0-T1 T1-A2 A2-WC WC-T2 T2-A3 A3-CF1 CF1-CF2 CF2-T3 T3-A4 A4-T4 T4-P1 P1-Q P1-MO MO-MI MI-V MI-MS MS-MB MB-MC MC-BOSS
+const EDGES = `A1-W1 W1-W2 W2-M0 A1-T0 T0-T1 T1-A2 A2-WC WC-T2 T2-A3 A3-CF1 CF1-CF2 CF2-T3 T3-A4 A4-T4 T4-P1 P1-Q P1-MO MO-MI MI-V MI-MS MS-MB MB-MC MC-BOSS
 A1-D1 A2-D2 A3-D3 A4-D4 C1-D5 C2-D6 C3-D7 C4-D8
-M0-C1 C1-M1 M1-C2 C2-M2 M2-C3 C3-M3 M3-M35 M35-C4 C4-Q B0-B1 B1-B2 B2-B3 T1-M1 T3-M3
+M0-C1 C1-M1 M1-C2 C2-M2 M2-C3 C3-M3 M3-M35 M35-C4 C4-Q B0-B1 B1-B2 B2-B3
 M1-B1 M2-B2 M35-B3 M0-B0 B1-GATE B2-GATE GATE-EX
 M0-L1 L1-DO DO-DI DI-K1 K1-S1 S1-S2 S2-S3 DI-F1 F1-F2 F2-S4`.split(/\s+/).map((e) => e.split('-'));
 
@@ -87,7 +87,7 @@ export const FOREGROUND = [
 
 // 白板由程式畫：板面位置，base 是腳架著地的位置。點的範圍在 style.css（#whiteboard、#rulesBoard、#todayBoard）
 export const BOARDS = [
-  { title: '注意事項', x: 904, y: 352, w: 140, h: 68, base: 462 },
-  { title: '會議議事規則', x: 190, y: 716, w: 150, h: 74, base: 834 },
-  { title: '今日工作日誌', x: 1590, y: 716, w: 150, h: 74, base: 834 },
+  { title: '會議議事規則', x: 691, y: 385, w: 140, h: 68, base: 492 },
+  { title: '注意事項', x: 914, y: 385, w: 140, h: 68, base: 492 },
+  { title: '今日工作日誌', x: 1137, y: 385, w: 140, h: 68, base: 492 },
 ];
