@@ -173,6 +173,8 @@ async function commit(job, dir) {
   if (!(await git(dir, 'status', '--porcelain')).trim()) return;
   await git(dir, 'commit', '-q', '-m', `${job.title}（工作單 ${job.number}）${job.agent === 'claude-code' ? '\n\nCo-Authored-By: Claude <noreply@anthropic.com>' : ''}`);
 }
+// 還留著撞在一起的記號就不能上線
+const messy = (dir) => git(dir, 'grep', '-lE', '^(<<<<<<<|>>>>>>>) ').then((t) => t.trim(), () => '');
 const ahead = async (dir) => (await git(dir, 'diff', '--name-only', 'origin/main...HEAD')).split('\n').filter(Boolean);
 
 async function work(job, words) {
@@ -189,7 +191,7 @@ async function work(job, words) {
     if (memo.conflict) {
       await git(cwd, 'fetch', '-q', 'origin');
       await git(cwd, 'merge', '--no-edit', 'origin/main').catch(() => {});
-      said += '\n\n（派工程式：最新版和你的修改撞在一起，檔案裡有 <<<<<<< 記號。先把兩邊都保留、整理好，再測試。）';
+      said += '\n\n（派工程式：最新版和你的修改撞在一起，檔案裡有 <<<<<<< 記號。兩邊都保留、整理好、拿掉記號，再測試。不用做 git 標記或提交，派工程式會處理，回報也不用提。）';
     }
     const session = memo.agent === job.agent ? memo.session : null;
     const prompt = session ? `Angus 回覆：\n${said}\n\n（照原本的規則做，最後一則訊息第一行寫【完成】或【等你回答】。）` : firstPrompt({ ...job, history: job.history, words: said });
@@ -197,10 +199,11 @@ async function work(job, words) {
     Object.assign(memo, { session: r.session, agent: job.agent }); save();
     let report = parseReport(r.text);
     if (code) {
-      let bad = await test(cwd);
+      const check = async () => { const m = await messy(cwd); return m ? `這些檔案還有 <<<<<<< 或 >>>>>>> 記號：\n${m}` : test(cwd); };
+      let bad = await check();
       if (bad) {
         r = await ask(job, `（派工程式：自動測試沒有通過，請修好再重新回報。）\n${bad}`, cwd, r.session);
-        report = parseReport(r.text); bad = await test(cwd);
+        report = parseReport(r.text); bad = await check();
       }
       await commit(job, cwd);
       const files = await ahead(cwd);
@@ -228,7 +231,14 @@ async function work(job, words) {
 // Angus 按了「可以」：合併最新版、測試、上線、備份
 export async function publish(job) {
   const dir = copyDir(job), memo = state.issues[job.key];
-  const back = async (text, label = '等你回答') => { await say(job, text); await setLabels(job, [label], { state: 'open' }); };
+  // 說明原因並重新打開。剛才那句「可以」算處理過，不會被當成新的交代
+  const back = async (text, label = '等你回答') => {
+    log(`還沒上線 ${job.key}：${text.slice(0, 60)}`);
+    memo.last = Math.max(memo.last || 0, (await say(job, text)).id || 0); save();
+    await setLabels(job, [label], { state: 'open' });
+  };
+  // 能自己處理的就直接接著做，做好再舉手，不用 Angus 多回一句
+  const fix = async (text, todo) => { await back(`還沒有上線：${text}我正在整理，好了會再舉手請你看一次。`, '工作中'); await work({ body: '', history: [], ...job }, [{ id: memo.last, text: todo }]); };
   try {
     const files = await ahead(dir);
     if (files.length) {
@@ -237,9 +247,10 @@ export async function publish(job) {
       try { await git(dir, 'merge', '--no-edit', 'origin/main'); } catch {
         await git(dir, 'merge', '--abort').catch(() => {});
         memo.conflict = true;
-        await back('還沒有上線：這段時間有別的修改，和這次撞在一起了。回我「繼續」，我整理好再給你看。'); return;
+        await fix('這段時間有別的修改，和這次撞在一起了。', '內容可以，但要先和最新版合在一起才能上線。'); return;
       }
-      if (await test(dir)) { await back('還沒有上線：合併最新版之後，自動測試沒有通過。回我「繼續」，我來修。'); return; }
+      const bad = (await messy(dir)) || await test(dir);
+      if (bad) { await fix('和最新版合在一起之後，自動測試沒有通過。', `內容可以，但和最新版合併後自動測試沒有通過，請修好。\n${bad}`); return; }
       await git(dir, 'push', '-q', 'origin', 'HEAD:main');
       let note = '備份：GitHub 和 G 槽都完成。';
       try {
