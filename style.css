@@ -118,8 +118,14 @@ summary { min-height: 32px; cursor: pointer; color: var(--soft); font-size: .9re
 .today .title { min-height: 0; }
 .today .meta { margin: 0; }
 .plan .job { margin: 10px 0; padding-top: 10px; border-top: 1px solid var(--line); }
-.plan .job select { margin-top: 6px; }
-.plan .skip { opacity: .5; }
+.plan .ask { margin: 8px 0 6px; font-weight: 700; }
+.picks { display: flex; flex-wrap: wrap; gap: 8px; }
+.pick { min-height: 48px; padding: 8px 14px; border: 2px solid var(--sage); border-radius: 12px; background: #fff; color: #3f4a35; font: inherit; font-weight: 700; cursor: pointer; }
+.pick[aria-pressed="true"] { background: var(--sage); color: #fff; }
+.pick[aria-pressed="true"]::before { content: "✓ "; }
+.pick:disabled { opacity: .6; cursor: default; }
+.plan details { margin: 6px 0 4px; }
+.plan summary { min-height: 44px; display: list-item; padding: 10px 0; cursor: pointer; text-decoration: underline; }
 .days { display: flex; gap: 8px; margin: 10px 0; }
 .days input { flex: 1; min-width: 0; min-height: 44px; padding: 0 10px; font: inherit; color: inherit; background: #fff; border: 1px solid var(--soft); border-radius: 8px; }
 .days button { flex: none; }

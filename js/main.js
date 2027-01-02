@@ -300,59 +300,70 @@ function projectPick(first) {
 }
 
 // 分工單：每件工作選由誰做，也可以先改內容，再一起派出去
-function planCard(t, plan, after) {
+function planCard(t, plan, after, before = []) {
   const maybe = plan.tasks.filter((x) => x.maybe).length, box = el('div', 'plan'), repo = data.repos?.find((r) => r.name === plan.repo), rows = [], lines = [], note = el('p', 'note');
+  let go = null;
+  const count = () => { if (!go) return; const n = rows.filter((r) => r.who && !r.sent).length; go.textContent = n ? `派出這 ${n} 件` : '請先在上面選由誰做'; go.disabled = !n && !lines.length; };
   note.setAttribute('role', 'status');
-  box.append(el('p', 'meta', `專案：${projectName(plan.repo, data.names)}・這次列出 ${plan.tasks.length} 件工作${maybe ? `，其中 ${maybe} 件要不要做由你決定` : ''}`));
+  box.append(el('p', 'meta', `專案：${projectName(plan.repo, data.names)}${before.length ? `・已派出 ${before.length} 件` : ''}・這次列出 ${plan.tasks.length} 件${maybe ? `，其中 ${maybe} 件等你決定要不要做` : ''}`));
   if (plan.ask) {
     const ask = el('div', 'sent late');
     ask.append(el('b', '', '派工前要你先決定'), rich(plan.ask));
     box.append(ask, el('p', 'hint', '在下面寫下你的決定，按「只問一句」或「再討論三輪」，最後按「列出分工單」重列一張。'));
   }
-  for (const [i, job] of plan.tasks.entries()) {
-    const part = el('div', 'job'), who = el('select'), text = el('textarea');
-    who.setAttribute('aria-label', `第 ${i + 1} 件由誰做`);
-    who.append(...[['claude-code', 'Claude Code'], ['codex', 'Codex']].map(([id, name]) => new Option(`${name} 做${id === job.who ? '（建議）' : ''}`, id)), new Option(job.maybe ? '先不做' : '這件不做', ''));
-    who.value = job.maybe ? '' : job.who;
-    part.classList.toggle('skip', !who.value);
-    text.rows = 6;
-    text.value = taskText('', job.detail, job.done);
-    text.setAttribute('aria-label', `第 ${i + 1} 件的內容`);
-    part.append(el('b', '', `${i + 1}. ${job.title}`), ...(job.maybe ? [el('p', 'sent late', '這件要不要做由你決定。要做就在下面選由誰做。')] : []), who, el('p', 'hint', `建議原因：${job.why}`), text);
-    who.addEventListener('change', () => part.classList.toggle('skip', !who.value));
-    rows.push({ job, who, text });
+  // 前面派過的也列出來，接著編號，才看得出這件是第幾件
+  for (const [i, x] of before.entries()) {
+    const part = el('div', 'job');
+    part.append(el('b', '', `第 ${i + 1} 件：${x.title}`), el('p', 'hint', `已經派給 ${x.who}${x.state ? `・${x.state}` : ''}`));
     box.append(part);
   }
-  if (plan.note) box.append(section('為什麼這樣列、還有什麼沒列', rich(plan.note)), el('p', 'hint', '想加別的工作：到最下面的「會後派工」寫下來，再按「列出分工單」。這次沒選的，之後也能再列。'));
-  if (!plan.tasks.length) return box;
-  if (!repo) { box.append(el('p', 'hint', '找不到這個專案，沒辦法派工。')); return box; }
+  for (const [i, job] of plan.tasks.entries()) {
+    const no = before.length + i + 1, part = el('div', 'job'), picks = el('div', 'picks'), text = el('textarea'), more = el('details'), row = { job, text, who: job.maybe ? '' : job.who, buttons: [] };
+    const show = () => { for (const [id, b] of row.buttons) b.setAttribute('aria-pressed', String(id === row.who)); count(); };
+    picks.setAttribute('role', 'group');
+    picks.setAttribute('aria-label', `第 ${no} 件由誰做`);
+    row.buttons = [['claude-code', 'Claude Code 做'], ['codex', 'Codex 做'], ['', job.maybe ? '先不做' : '這件不做']].map(([id, name]) => [id, button(`${name}${id && id === job.who ? '（建議）' : ''}`, 'pick', () => { row.who = id; show(); })]);
+    picks.append(...row.buttons.map(([, b]) => b));
+    text.rows = 8;
+    text.value = taskText('', job.detail, job.done);
+    text.setAttribute('aria-label', `第 ${no} 件的內容`);
+    more.append(el('summary', '', '看詳細內容，也可以修改'), text);
+    part.append(el('b', '', `第 ${no} 件：${job.title}`), el('p', 'ask', job.maybe ? '這件還沒派。要做的話，按一下由誰做：' : '由誰做？可以改選：'), picks, el('p', 'hint', `建議原因：${job.why}`), more);
+    rows.push({ ...row, get who() { return row.who; }, show });
+    box.append(part);
+  }
+  const why = plan.note ? [section('為什麼這樣列、還有什麼沒列', rich(plan.note)), el('p', 'hint', '想加別的工作：到最下面的「會後派工」寫下來，再按「列出分工單」。這次沒選的，之後也能再列。')] : [];
+  if (!plan.tasks.length) { box.append(...why); return box; }
+  if (!repo) { box.append(el('p', 'hint', '找不到這個專案，沒辦法派工。'), ...why); return box; }
   if (!repo.isPrivate) box.append(el('p', 'sent late', '這是公開專案，派出去的內容別人也看得到，請先確認沒有私人內容。'));
-  const go = button('照這樣派工', 'button', async () => {
-    const picked = rows.filter((r) => r.who.value && !r.sent);
-    if (!picked.length && !lines.length) { note.textContent = '還沒有選要做的工作。請先選由誰做。'; note.className = 'note bad'; return; }
+  go = button('', 'button', async () => {
+    const picked = rows.filter((r) => r.who && !r.sent);
+    if (!picked.length && !lines.length) return;
     go.disabled = true;
     note.className = 'note'; note.textContent = '派工中…';
     let wrong = null;
     try {
       for (const r of picked) {
-        const agent = AGENTS.find((a) => a.id === r.who.value);
+        const agent = AGENTS.find((a) => a.id === r.who);
         const x = await assign(repo.full, agent.name, `${r.job.title}\n\n${r.text.value.trim()}`, getToken());
         x.isPrivate = repo.isPrivate;
         data.tasks.push(x);
         sent.set(x.repo, Date.now());
         r.sent = true; // 派出去的不會重複派
-        r.who.disabled = r.text.disabled = true;
+        r.text.disabled = true;
+        for (const [, b] of r.buttons) b.disabled = true;
         lines.push(`- [${r.job.title}](${x.url}) → ${agent.name}`);
       }
     } catch (e) { console.error(e); wrong = e; }
     try { if (!wrong) await noteDispatch(t, lines, getToken()); } catch (e) { console.error(e); wrong = e; }
-    go.disabled = false;
+    count();
     note.textContent = wrong ? `${lines.length ? `已派出 ${lines.length} 件，其他` : ''}沒有完成：${wrong.message}。再按一次會從沒完成的繼續。` : '';
     note.className = 'note bad';
     show();
     if (!wrong) after();
   });
-  box.append(go, el('p', 'hint', `${plan.tasks.length > 1 ? '兩件都給同一位時，會一件一件做。' : ''}做完會舉手，你按「可以」才會上線。`), note);
+  box.append(go, el('p', 'hint', `${plan.tasks.length > 1 ? '兩件都給同一位時，會一件一件做。' : ''}做完會舉手，你按「可以」才會上線。`), note, ...why);
+  for (const r of rows) r.show();
   return box;
 }
 
@@ -396,6 +407,7 @@ function openRoom(t) {
   let count = -1, seen = '', busy = false, wait = false, late = false; // late：會議結束後正在列分工單
   const cards = new Map(); // 分工單只畫一次，選到一半不會被更新洗掉
   const statusOf = (url) => data.tasks.find((x) => x.url === url);
+  const sentOut = (list) => list.filter((x) => x.who === '派工').flatMap((x) => [...x.text.matchAll(/^- \[(.+)\]\((https:[^)]+)\) → (.+)$/gm)].map(([, title, url, who]) => { const s = statusOf(url)?.status; return { title, who, state: s ? STATUS[s].text : '' }; }));
   const bubble = ({ who, text, at, full, no, project }, i, list) => {
     const a = AGENTS.find((x) => x.name === who), d = el('div', who === 'Angus' ? 'say mine' : 'say'), name = el('b', '', who || '會議內容');
     if (a) { name.style.color = a.color; d.style.borderColor = a.color; }
@@ -412,7 +424,7 @@ function openRoom(t) {
     }
     const made = no === PLAN.no ? unpackPlan(text) : null;
     if (made?.plan && !list.slice(i + 1).some((x) => x.who === '派工' || x.no === PLAN.no)) {
-      if (!cards.has(at)) cards.set(at, planCard(t, made.plan, draw));
+      if (!cards.has(at)) cards.set(at, planCard(t, made.plan, draw, sentOut(list)));
       d.append(cards.get(at));
       if (!made.plan.tasks.length) d.append(rich(made.text));
     } else d.append(rich(made ? made.text : text));
