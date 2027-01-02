@@ -10,14 +10,14 @@ const setup = (saved, version, { ok = true, busy = false } = {}) => {
 };
 
 test('有新版：先抓新檔案再重新載入，而且只載入一次', async () => {
-  const s = setup('舊', '新');
+  const s = setup('old', 'new');
   assert.equal(await s.run(), true);
   assert.deepEqual(s.log, ['./', 'a.js', 'reload']);
   assert.equal(await s.run(), false);
 });
 
 test('第一次開、版本相同、沒有版本資訊、正在使用視窗、檔案抓不到：都不重新載入', async () => {
-  for (const s of [setup(null, '新'), setup('新', '新'), setup('舊', null), setup('舊', '新', { busy: true }), setup('舊', '新', { ok: false })]) {
+  for (const s of [setup(null, 'new'), setup('new', 'new'), setup('old', null), setup('old', 'new', { busy: true }), setup('old', 'new', { ok: false })]) {
     assert.equal(await s.run(), false);
     assert.ok(!s.log.includes('reload'));
   }
