@@ -2,7 +2,7 @@
 import { W, H, NODES, FOREGROUND, BOARD, route, MEETING_SEATS, OWN_SEATS, DESKS, SEATED } from './map.js';
 import { STATUS, mainLink, hash } from './status.js';
 
-const SCALE = 0.58, CELL = 256, AX = 128, AY = 224, SPEED = 95, STEP_MS = 140;
+const SCALE = 0.58, CELL = 256, AX = 128, AY = 224, BACK_CUT = 190, SPEED = 95, STEP_MS = 140;
 // 每張角色圖 4 欄 3 列：站、走 1～4、（只有 Claude：坐姿背面）、咖啡、舉手；第 3 列是坐姿
 const FRAME = { stand: 0, walk: 1, sitBack: 5, coffee: 6, raise: 7, sit: 8, type: 9, sitRaise: 11 };
 const SHEETS = ['claude', 'chatgpt', 'gemini', 'angus', 'worker-1', 'worker-2'];
@@ -181,17 +181,18 @@ export async function createScene({ canvas, overlay, onPerson }) {
     if (a.hidden) return;
     const walking = a.path.length > 0;
     const seated = !walking && SEATED.has(a.node);
-    let frame = walking ? FRAME.walk + Math.floor(a.t / STEP_MS) % 4 : FRAME[a.pose], flip = a.flip;
+    let frame = walking ? FRAME.walk + Math.floor(a.t / STEP_MS) % 4 : FRAME[a.pose], flip = a.flip, h = CELL;
     if (seated) {
       frame = a.node === 'S4' ? FRAME.sitBack : a.mode === 'waiting' ? FRAME.sitRaise
         : a.mode === 'working' ? FRAME.type + (still.matches ? 0 : Math.floor(a.t / 260) % 2) : FRAME.sit;
+      if (a.node === 'S4') h = BACK_CUT; // 背面坐姿：小腿在桌子底下，不畫
       flip = a.id === 'angus' && a.node !== 'BOSS'; // 坐姿圖：Angus 朝左下，其他人朝右下
     }
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(1, (1070 - a.y) / 70)); // 走出大門時淡出
     ctx.translate(a.x, a.y);
     ctx.scale(flip ? -SCALE : SCALE, SCALE);
-    ctx.drawImage(a.sheet, frame % 4 * CELL, Math.floor(frame / 4) * CELL, CELL, CELL, -AX, -AY, CELL, CELL);
+    ctx.drawImage(a.sheet, frame % 4 * CELL, Math.floor(frame / 4) * CELL, CELL, h, -AX, -AY, CELL, h);
     ctx.restore();
   }
 
