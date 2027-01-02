@@ -65,6 +65,8 @@ G 槽連不上不用停。不做 G 槽備份，改在 WORKLOG.md 最上方加「
 - 2027-01-02：Angus 同意這台電腦的 Claude Code 自動讀取他在網頁送出的回覆。
 - 2027-01-02：Angus 的椅子改成淺棕色，黑髮才不會和椅子混在一起、看起來像長髮。
 - 2027-01-02：坐姿方向：一般辦公桌朝右下，老闆椅朝左下，會議室靠走道側看背面。
+- 2027-01-02：Angus 同意在這台電腦安裝自動開工（`scripts/worker.mjs`）：在網頁點人物派工，AI 自己做、做完舉手，他沒說結束就繼續下一步。開發工作先只開放本專案，試穩了再問要不要開其他專案。
+- 2027-01-02：自動開工只用方案登入，不用 API 金鑰；要另外收費就不做。改好的內容等 Angus 按「可以，上線並完成」才上線。
 - 不使用付費 API。不用框架和套件，直接用瀏覽器執行。
 
 ## 程式在哪裡
@@ -78,6 +80,8 @@ G 槽連不上不用停。不做 G 槽備份，改在 WORKLOG.md 最上方加「
 - `js/main.js`：清單、視窗、設定
 - `scripts/punch.mjs`：自動打卡。這台電腦的 Claude Code 每次都會用到，搬移或改名前要先改 `.claude/settings.json`
 - `scripts/replies.mjs`：自動讀取網頁回覆，同樣裝在 `.claude/settings.json`，搬移或改名前要先改設定
+- `js/auto.js`：哪些專案、哪些人可以自動開工
+- `scripts/worker.mjs`：自動開工的派工程式，由 Windows 排程在背後執行；安裝和移除用 `scripts/install-worker.ps1`。搬移或改名後要重新安裝
 - `js/qr.js`：在電腦上選手機版時的 QR code
 - `docs/魚缸圖指令.md`：請 ChatGPT 畫魚缸（選做）
 - `docs/坐姿圖指令.md`：請 ChatGPT 再畫兩位做專案的人（選做）

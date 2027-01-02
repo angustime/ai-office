@@ -43,9 +43,10 @@ export function punch(repo, state, gh) {
   const R = ['-R', `${OWNER}/${repo}`];
   const list = JSON.parse(gh(['issue', 'list', ...R, '--state', 'open', '--label', 'Claude Code', '--limit', '50', '--json', 'number,title,labels']));
   const has = (i, n) => i.labels.some((l) => l.name === n);
-  const working = list.filter((i) => has(i, '工作中') && !has(i, '收工'));
+  const own = list.filter((i) => !has(i, '自動開工')); // 派工程式正在做的單不歸這個對話
+  const working = own.filter((i) => has(i, '工作中') && !has(i, '收工'));
   if (working.length) { if (working.length === 1) state.issue[repo] = working[0].number; return 'already'; }
-  const mine = list.find((i) => i.number === state.issue[repo]) || list.find((i) => i.title === AUTO_TITLE);
+  const mine = own.find((i) => i.number === state.issue[repo]) || own.find((i) => i.title === AUTO_TITLE);
   if (mine) {
     const old = ['收工', '等你回答', '等你審核'].filter((n) => has(mine, n));
     gh(['issue', 'edit', String(mine.number), ...R, '--add-label', '工作中', ...(old.length ? ['--remove-label', old.join(',')] : [])]);
@@ -100,4 +101,4 @@ function main() {
     appendFileSync(join(DIR, 'log.txt'), `${new Date().toISOString()} ${String(e.stderr || e.message).trim().slice(0, 300)}\n`);
   }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && !process.env.AI_OFFICE_WORKER) main();

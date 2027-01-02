@@ -1,6 +1,7 @@
 import { AGENTS, CODERS, STATUS, NEEDS_ANGUS, officePeople, projectName, sortTasks, linkAfter } from './status.js';
 import { getToken, setToken, clearToken, loadOffice, demoOffice, loadReport, reply, addToBoard, saveBoard, assign, boardRepo } from './github.js';
 import { qr } from './qr.js';
+import { AUTO, PREVIEW_PORT, isAuto } from './auto.js';
 import { appChoices, deviceOf } from './apps.js';
 import { createScene } from './scene.js';
 import { checkUpdate } from './update.js';
@@ -12,6 +13,7 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const link = (href, text, cls) => { const a = el('a', cls, text); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
 
 let data = null, people = [], scene = null, demo = false, loading = false, lastOk = 0, generation = 0;
+let sentAt = 0, openedTask = null; // 剛送出的時間、視窗裡正在看的工作
 
 function taskItem(t) {
   const li = el('li', `task s-${t.status}`);
@@ -42,6 +44,7 @@ function show() {
   $('needCount').textContent = need.length;
   $('needCount').hidden = !need.length;
   document.title = `${need.length && !demo ? `(${need.length}) ` : ''}AI 虛擬辦公室`;
+  followTask();
   const full = scene?.setPeople(people) || [];
   $('full').hidden = !full.length;
   $('full').textContent = `辦公桌坐滿了，這些專案只列在清單：${full.map((p) => p.project).join('、')}`;
@@ -80,9 +83,30 @@ async function refresh() {
   }
 }
 
+// 有人自動開工時，每 15 秒只重讀那幾個專案，不用等 2 分鐘
+async function quick() {
+  if (loading || demo || !data?.repos || document.hidden) return;
+  if (Date.now() - sentAt > 5 * 60e3 && !data.tasks.some((t) => t.status === 'working' && isAuto(t.repo, t.agent))) return;
+  const mine = generation;
+  loading = true;
+  try {
+    const next = await loadOffice(getToken(), data, Object.keys(AUTO));
+    if (mine === generation) { data = next; show(); }
+  } catch (e) { console.error(e); } finally { loading = false; if (mine !== generation) refresh(); }
+}
+
+// 視窗開著時，AI 開工或做完就換成新的內容；正在打字就不打斷
+function followTask() {
+  if (!openedTask || !$('dialog').open) return;
+  const t = data.tasks.find((x) => x.id === openedTask.id);
+  if (!t || t.status === openedTask.status || [...$('dialogBody').querySelectorAll('textarea')].some((a) => a.value.trim())) return;
+  openTask(t);
+}
+
 function changeToken() { generation++; lastOk = 0; refresh(); }
 
 function openDialog(title, ...nodes) {
+  openedTask = null;
   $('dialogTitle').textContent = title;
   $('dialogBody').replaceChildren(...nodes);
   if (!$('dialog').open) $('dialog').showModal();
@@ -97,12 +121,29 @@ function goManager() {
 const button = (text, cls, fn) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', fn); return b; };
 const section = (title, ...nodes) => { const s = el('section', 'part'); s.append(el('h3', '', title), ...nodes); return s; };
 
-// 把 GitHub 的文字變成好讀的段落（只放純文字）
+// 文字裡的 [名稱](https://…) 和網址變成連結；其他一律當純文字
+function withLinks(line) {
+  const out = [], find = /\[([^\]]+)\]\((https:\/\/[^\s)]+)\)|https:\/\/[^\s)<>「」，。、]+/g;
+  let last = 0;
+  const text = (s) => s.replace(/[*`]/g, '');
+  const start = line.length - line.replace(/^\s*(#{1,6}|[-*+]|\d+\.|>)\s+/, '').length;
+  last = start;
+  for (const m of line.matchAll(find)) {
+    if (m.index < last) continue;
+    out.push(text(line.slice(last, m.index)), link(m[2] || m[0], m[1] ? text(m[1]) : new URL(m[0]).hostname));
+    last = m.index + m[0].length;
+  }
+  return [...out, text(line.slice(last))];
+}
+
+// 把 GitHub 的文字變成好讀的段落（只放純文字和連結）
 function rich(text) {
   const box = el('div', 'board');
   for (const line of text.split('\n')) {
     if (!line.trim()) continue;
-    box.append(el(/^\s*#{1,6}\s/.test(line) ? 'h4' : 'p', /^\s*([-*+]|\d+\.)\s/.test(line) ? 'li' : '', plain(line)));
+    const p = el(/^\s*#{1,6}\s/.test(line) ? 'h4' : 'p', /^\s*([-*+]|\d+\.)\s/.test(line) ? 'li' : '');
+    p.append(...withLinks(line));
+    box.append(p);
   }
   return box;
 }
@@ -179,14 +220,17 @@ const when = (at) => new Date(at).toLocaleString('zh-TW', { month: 'numeric', da
 async function openTask(t) {
   const agent = AGENTS.find((a) => a.id === t.agent), project = projectName(t.repo, data.names);
   const report = el('div', '', '讀取中…');
+  let preview = null;
   const send = async (words, close) => {
     const text = words || '看過了，可以。';
     await reply(t, text, getToken(), close);
-    if (close) return '已送出，這件標成完成。';
+    sentAt = Date.now();
+    if (close) return preview ? '已送出。電腦會測試、上線並備份，這件標成完成。' : '已送出，這件標成完成。';
+    if (isAuto(t.repo, t.agent)) return `已送出。家裡電腦開著的話，${agent.name} 大約半分鐘內會接著做，做完會舉手。`;
     const auto = t.agent === 'claude-code';
     const copied = await copy(`【${project}】${t.title}\nAngus 的回覆：${text}\n工作單：${t.url}`);
     if (auto) return '已送出。下次你在家裡電腦的 Claude Code 對這個專案說話（例如「繼續」），它會自己讀到。';
-    return `已存進工作單。AI 不會自己收到，請打開 App ${copied ? '貼上（已經幫你複製好了）' : '告訴它「看工作單的回覆」'}。`;
+    return `已存進工作單。${agent?.name || 'AI '}還不能自動開工，請打開 App ${copied ? '貼上（已經幫你複製好了）' : '告訴它「看工作單的回覆」'}。`;
   };
   const actions = [{ text: '送出回覆', cls: 'button', run: (w) => send(w, false) }];
   if (t.kind !== 'PR') actions.push({ text: '可以，這件完成', empty: true, run: (w) => send(w, true) });
@@ -199,13 +243,25 @@ async function openTask(t) {
   if (more.childNodes.length) nodes.push(more);
   if (agent && (CODERS.includes(agent.id) || data.board || demo)) nodes.push(button(`交代 ${agent.name} 別的工作`, '', () => openDialog(agent.name, newWork(agent), apps(agent.id, null))));
   openDialog(t.title, ...nodes);
+  openedTask = t;
   if (demo) { report.replaceChildren('這裡會顯示 AI 回報的內容。'); return; }
   try {
     const r = await loadReport(t, getToken());
     const last = r.comments.findLast((c) => !c.mine);
     const entry = (c) => { const d = el('div', c.mine ? 'entry mine' : 'entry'); d.append(el('p', 'hint', `${c.mine ? '你的回覆' : '回報'}・${when(c.at)}`), rich(c.text)); return d; };
     const rest = r.comments.filter((c) => c !== last);
+    const show = last && new RegExp(`^預覽：(http://localhost:${PREVIEW_PORT}/\\d+/)$`, 'm').exec(last.text);
+    if (show && isAuto(t.repo, t.agent)) {
+      last.text = last.text.replace(show[0], '');
+      if (t.status !== 'done') preview = show[1];
+    }
     report.replaceChildren(last ? entry(last) : r.body.trim() ? rich(r.body) : el('p', 'empty', '還沒有回報內容。'));
+    if (t.status === 'working') report.prepend(el('p', 'hint', '正在做你交代的事，做完會舉手，這裡會自動更新。'));
+    if (preview) {
+      report.append(link(preview, '先看改好的樣子', 'button'), el('p', 'hint', '還沒有上線。預覽是示範資料，只有家裡這台電腦打得開。'));
+      const ok = [...$('dialogBody').querySelectorAll('.writer button')].find((b) => b.textContent === '可以，這件完成');
+      if (ok && openedTask === t) ok.textContent = '可以，上線並完成';
+    }
     if (last && (rest.length || r.body.trim())) {
       const old = el('details');
       old.append(el('summary', '', '之前的內容'), ...(r.body.trim() ? [rich(r.body)] : []), ...rest.map(entry));
@@ -226,12 +282,17 @@ function newWork(a) {
     const list = data.repos.filter((r) => r.full !== notes).map((r) => ({ ...r, label: projectName(r.name, data.names) })).sort((x, y) => x.label.localeCompare(y.label, 'zh-TW'));
     for (const r of list) pick.append(new Option(r.label, r.full));
     const warn = el('p', 'hint');
-    pick.addEventListener('change', () => { warn.textContent = list.find((r) => r.full === pick.value)?.isPrivate === false ? '這個專案是公開的，你寫的內容別人也看得到。' : ''; });
+    pick.addEventListener('change', () => { const r = list.find((x) => x.full === pick.value);
+      warn.textContent = !r ? '' : `${isAuto(r.name, a.id) ? '送出後會自動開工。' : '這個專案還不能自動開工，要到 App 說一聲。'}${r.isPrivate === false ? '這個專案是公開的，你寫的內容別人也看得到。' : ''}`;
+    });
     nodes.push(pick, warn);
   }
   nodes.push(writer(`new/${a.id}`, `要請 ${a.name} 做什麼？`, [{ text: '送出', cls: 'button', run: async (w) => {
     if (coder && !pick.value) throw new Error('請先選專案');
-    await assign(coder ? pick.value : boardRepo(data.board), a.name, w, getToken());
+    const full = coder ? pick.value : boardRepo(data.board);
+    await assign(full, a.name, w, getToken());
+    sentAt = Date.now();
+    if (isAuto(full.split('/')[1], a.id)) return `已送出。家裡電腦開著的話，${a.name} 大約半分鐘內會開始做，做完會舉手。`;
     if (a.id === 'claude-code') return '已送出。下次你在家裡電腦對 Claude Code 說話時，它會讀到。';
     return `已記成工作單。${a.name} 不會自己開始，請打開 App ${await copy(w) ? '貼上（已經幫你複製好了）' : '告訴它內容'}。`;
   } }]));
@@ -303,6 +364,7 @@ $('tokenForm').addEventListener('submit', (e) => {
 $('removeToken').addEventListener('click', () => { clearToken(); $('settings').close(); changeToken(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden) update(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !demo && Date.now() - lastOk > EVERY) refresh(); });
+setInterval(quick, 15e3);
 setInterval(() => { if (!document.hidden) { update(); if (!demo) refresh(); } }, EVERY);
 update();
 
