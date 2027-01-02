@@ -99,6 +99,9 @@ Claude Code 改到 angustime 的專案檔案時，會在背後執行 `scripts/pu
 
 Angus 每次對 Claude Code 說話時，會先執行 `scripts/replies.mjs`，把在網頁送出的新回覆和新交代的工作交給它，約多花 1～2 秒。
 
+- 也會把辦公室派工 7 天內的進度（做了什麼、審查結果、上線了沒）交給 Claude Code，由它先講給 Angus 聽；同一個對話有變化才再說。
+- Codex 讀這台電腦的 `AI_Projects_Tools\office\news\<儲存庫>.md`（派工程式每次回報時更新，只留 15 則），規則寫在 `.codex\AGENTS.md`。
+- 雲端和手機的對話讀不到這兩個，靠各專案的工作日誌；派工做完都會寫進日誌。
 - 在專案資料夾：讀那個專案的回覆。在 `C:\projects`：讀這個對話做過的專案，其他專案只提醒一次。
 - 只讀 7 天內、由 Angus 帳號從網頁送出的回覆。標成 Codex、ChatGPT、Gemini 的工作單和會議不讀。
 - 每則只給一次，記錄在 `AI_Projects_Tools\punch\replies-seen.json`。

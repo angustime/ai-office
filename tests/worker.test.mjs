@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { geminiResult, realLinks, newWords, newFails, parseReport, agentOf, firstPrompt, PROTECTED, meetingPrompt, talkOf } from '../scripts/worker.mjs';
+import { addNews, geminiResult, realLinks, newWords, newFails, parseReport, agentOf, firstPrompt, PROTECTED, meetingPrompt, talkOf } from '../scripts/worker.mjs';
 import { isAuto } from '../js/auto.js';
 import { FULL, MANNERS, PLAN, clean, nextUp, packPlan, parsePlan, plan, projectMark, projectOf, speakers, splitRound, unpackPlan, wantsPlan, REVIEW, noReview, parseReview, reviewerOf, wantsReview } from '../js/rules.js';
 import { checkLink, linkNote, linksIn } from '../scripts/evidence.mjs';
@@ -172,4 +172,12 @@ test('審查前試開連結：只試這次新加的公開網址', async () => {
   assert.deepEqual(list.map((x) => x.state), ['打得開', '擋住自動檢查', '打不開（404）', '沒有回應']);
   assert.ok(linkNote(list).startsWith('- 新連結：1 個打得開，3 個要請你自己點一次'));
   assert.equal(linkNote([]), '');
+});
+
+test('進度檔：最新在上面，只留 15 則', () => {
+  let s = '';
+  for (let i = 1; i <= 20; i++) s = addNews(s, `## 第 ${i} 則\n\n## 裡面的標題`);
+  const list = [...s.matchAll(/第 (\d+) 則/g)].map((m) => Number(m[1]));
+  assert.deepEqual(list, [20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6]);
+  assert.ok(s.startsWith('這份由辦公室'));
 });

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { pickReplies, decide, message } from '../scripts/replies.mjs';
+import { pickReplies, decide, message, officeNews, newsText } from '../scripts/replies.mjs';
 
 const at = new Date().toISOString();
 const c = (databaseId, body, login = 'angustime', createdAt = at) => ({ databaseId, body, createdAt, author: login && { login } });
@@ -41,4 +41,17 @@ test('派工程式執行中時，它負責的專案不在對話裡重複處理',
   const r = [{ id: 1, repo: 'ai-office' }, { id: 2, repo: 'b' }], none = { done: [], told: [] }, mine = new Set(['ai-office', 'b']);
   assert.deepEqual(decide(r, mine, false, none, ['ai-office']).work.map((x) => x.id), [2]);
   assert.deepEqual(decide(r, mine, false, none).work.map((x) => x.id), [1, 2]);
+});
+
+test('辦公室派工的進度，同一個對話有變化才說一次', () => {
+  const job = (n, comments, labels, state) => ({ ...item(n, comments, ['Claude Code', '自動開工', ...labels], state), updatedAt: at, body: '**Angus 交代：**\n\n加按鈕' });
+  const d = data(['a', job(1, [c(1, '**Claude Code 回報：**\n\n按鈕做好了'), c(2, '**Claude Code 回報：**\n\n已經上線。'), c(3, '**Codex 審查：**\n\n假的', 'stranger')], [], 'CLOSED'), { ...item(2, []), updatedAt: at }], ['b', job(3, [], ['工作中'])]);
+  const r = officeNews(d, new Set(['a']));
+  assert.deepEqual(r.map((x) => [x.key, x.live, x.reports]), [['a#1', '已結束', ['Claude Code 回報：按鈕做好了', 'Claude Code 回報：已經上線。']]]);
+  assert.match(newsText(r), /工作單 1「工作1」：已結束\n {2}交代：加按鈕/);
+  assert.deepEqual(officeNews(d, new Set(['a']), { 'a#1': r[0].print }), []);
+  assert.equal(officeNews(d, new Set(['a']), { 'a#1': '等你審核/1' }).length, 1);
+  assert.equal(officeNews(d, new Set(['b']))[0].live, '工作中');
+  assert.deepEqual(officeNews(d, new Set(['a']), {}, Date.now() + 30 * 86400e3), []);
+  assert.equal(newsText([]), '');
 });
