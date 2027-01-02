@@ -418,6 +418,7 @@ export async function review(job) {
   todo.tries++; save();
   log(`審查 ${job.key} ${job.agent}`);
   try {
+    if (todo.tries > 2) throw new Error('連續兩次審查到一半中斷');
     const files = existsSync(join(dir, '.git')) ? await ahead(job, dir) : [];
     if (!files.length) { await end(`${REVIEW.none}\n\n這件沒有還沒上線的修改，所以沒有東西可以審查。`); return; }
     await setLabels(job, [`${NAMES[job.agent]} 審查中`]);
@@ -637,7 +638,7 @@ export async function look() {
 
 // 預覽：只有這台電腦打得開
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.webp': 'image/webp', '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.mjs': 'text/javascript; charset=utf-8', '.ico': 'image/x-icon', '.mp3': 'audio/mpeg', '.woff2': 'font/woff2' };
-const preview = createServer((req, res) => {
+export const preview = createServer((req, res) => {
   try {
     const [, name, n] = new RegExp(`^([a-z0-9_.-]+)-(\\d+)\\.localhost:${PREVIEW_PORT}$`).exec(req.headers.host);
     const all = JSON.parse(readFileSync(PROJECTS, 'utf8')), repo = Object.keys(all).find((k) => k.toLowerCase() === name);
@@ -652,7 +653,8 @@ const preview = createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': TYPES['.html'] }).end(`<meta charset="utf-8"><h1>預覽</h1>${pages.map((d) => `<p><a href="/${encodeURI(d)}/">${d}</a></p>`).join('')}`);
       return;
     }
-    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' }).end(readFileSync(file));
+    const body = readFileSync(file); // 先讀再回應：檔案不存在時才能好好回 404，不會讓派工程式停掉
+    res.writeHead(200, { 'Content-Type': TYPES[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' }).end(body);
   } catch { res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('沒有這份預覽（可能已經上線）'); }
 });
 
@@ -663,6 +665,7 @@ async function main() {
   state.sinceAll ??= Date.now(); // 開放其他專案之前的舊回覆不補做
   save();
   const born = [SELF, join(MAIN, 'scripts', 'evidence.mjs'), join(MAIN, 'js', 'auto.js'), join(MAIN, 'js', 'rules.js')].map((f) => [f, statSync(f).mtimeMs]);
+  process.on('uncaughtException', (e) => { log(`意外停止：${e.stack?.slice(0, 600)}`); process.exit(1); }); // Windows 排程一分鐘內會重新啟動
   log('派工程式啟動');
   for (;;) {
     try { await look(); state.alive = Date.now(); save(); } catch (e) { log(`讀取失敗：${e.message}`); }

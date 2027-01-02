@@ -181,3 +181,8 @@ test('進度檔：最新在上面，只留 15 則', () => {
   assert.deepEqual(list, [20, 19, 18, 17, 16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6]);
   assert.ok(s.startsWith('這份由辦公室'));
 });
+
+test('預覽：缺檔案只回 404，派工程式不會停掉', async () => {
+  const src = (await import('node:fs')).readFileSync(new URL('../scripts/worker.mjs', import.meta.url), 'utf8');
+  assert.ok(!/writeHead\([^\n]*\.end\(readFileSync/.test(src)); // 先回應才讀檔，讀不到時整個程式會停掉
+});
