@@ -133,15 +133,14 @@ export async function loadReport(task, token) {
   };
 }
 
-// 送出回覆，並拿掉「等你…」標籤；close 是同時把工作單標成完成；reopen 是重新打開已經結束的
-export async function reply(task, text, token, close = false, reopen = false) {
+// 送出回覆，並拿掉「等你…」標籤；close 是同時把工作單標成完成
+export async function reply(task, text, token, close = false) {
   await call('POST', `${task.api}/comments`, token, { body: `${MINE}\n\n${text}` });
   try {
     const raw = await get(task.api, token), names = raw.labels.map((l) => l.name);
     const change = {};
     if (names.some((n) => WAITING.includes(n))) change.labels = names.filter((n) => !WAITING.includes(n));
     if (close) Object.assign(change, { state: 'closed', state_reason: 'completed' });
-    if (reopen && raw.state === 'closed') change.state = 'open';
     if (Object.keys(change).length) await call('PATCH', task.api, token, change);
   } catch (e) { e.sent = true; throw e; } // 回覆已經送到，不能叫人再送一次
 }

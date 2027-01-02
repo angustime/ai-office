@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { geminiResult, realLinks, newWords, newFails, parseReport, agentOf, firstPrompt, PROTECTED, meetingPrompt, talkOf } from '../scripts/worker.mjs';
 import { isAuto } from '../js/auto.js';
-import { FULL, MANNERS, PLAN, clean, nextUp, packPlan, parsePlan, plan, projectMark, projectOf, speakers, splitRound, unpackPlan } from '../js/rules.js';
+import { FULL, MANNERS, PLAN, clean, nextUp, packPlan, parsePlan, plan, projectMark, projectOf, speakers, splitRound, unpackPlan, wantsPlan } from '../js/rules.js';
 
 const old = '2027-01-02T00:00:00Z', now = Date.parse('2027-01-02T01:00:00Z');
 const c = (id, body, login = 'angustime', created_at = old) => ({ id, body, created_at, user: { login } });
@@ -134,7 +134,16 @@ test('分工單：最多兩件，存進工作單再讀回來一樣', () => {
   assert.throws(() => parsePlan('沒有格式'));
 });
 
-test('結束的會議重新打開列分工單：不會重跑討論', () => {
+test('還沒決定的事列成選項，有共識的排前面', () => {
+  const t = (title, maybe) => ({ title, detail: 'd', done: 'd', who: 'codex', why: 'claude-code 比較慢', maybe });
+  const p = parsePlan(JSON.stringify({ tasks: [t('a', true), t('b', false), t('c', true), t('d', true), t('e'), t('f')] }));
+  assert.deepEqual(p.tasks.map((x) => x.title + (x.maybe ? '?' : '')), ['b', 'e', 'a?', 'c?']);
+  assert.equal(p.tasks[0].why, 'Claude Code 比較慢');
+  assert.ok(packPlan(p).includes('要不要做由 Angus 決定'));
+  assert.ok(wantsPlan(['會議結束', `${PLAN.mark}\n列`]) && !wantsPlan(['會議結束']));
+});
+
+test('結束的會議列分工單：不會重跑討論', () => {
   const words = ['會議結束，謝謝大家。', `${projectMark('a')}${PLAN.mark}\n我的決定：也要加`];
   assert.deepEqual(plan(words.join('\n'), 3, projectOf(words[1])), [{ no: 4, agent: 'claude' }]);
   assert.equal(nextUp(words.map((text) => ({ who: 'Angus', text }))).no, 4);

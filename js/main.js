@@ -301,9 +301,9 @@ function projectPick(first) {
 
 // 分工單：每件工作選由誰做，也可以先改內容，再一起派出去
 function planCard(t, plan, after) {
-  const box = el('div', 'plan'), repo = data.repos?.find((r) => r.name === plan.repo), rows = [], lines = [], note = el('p', 'note');
+  const maybe = plan.tasks.filter((x) => x.maybe).length, box = el('div', 'plan'), repo = data.repos?.find((r) => r.name === plan.repo), rows = [], lines = [], note = el('p', 'note');
   note.setAttribute('role', 'status');
-  box.append(el('p', 'meta', `專案：${projectName(plan.repo, data.names)}・這次列出 ${plan.tasks.length} 件工作`));
+  box.append(el('p', 'meta', `專案：${projectName(plan.repo, data.names)}・這次列出 ${plan.tasks.length} 件工作${maybe ? `，其中 ${maybe} 件要不要做由你決定` : ''}`));
   if (plan.ask) {
     const ask = el('div', 'sent late');
     ask.append(el('b', '', '派工前要你先決定'), rich(plan.ask));
@@ -312,23 +312,24 @@ function planCard(t, plan, after) {
   for (const [i, job] of plan.tasks.entries()) {
     const part = el('div', 'job'), who = el('select'), text = el('textarea');
     who.setAttribute('aria-label', `第 ${i + 1} 件由誰做`);
-    who.append(...[['claude-code', 'Claude Code'], ['codex', 'Codex']].map(([id, name]) => new Option(`${name} 做${id === job.who ? '（建議）' : ''}`, id)), new Option('這件不做', ''));
-    who.value = job.who;
+    who.append(...[['claude-code', 'Claude Code'], ['codex', 'Codex']].map(([id, name]) => new Option(`${name} 做${id === job.who ? '（建議）' : ''}`, id)), new Option(job.maybe ? '先不做' : '這件不做', ''));
+    who.value = job.maybe ? '' : job.who;
+    part.classList.toggle('skip', !who.value);
     text.rows = 6;
     text.value = taskText('', job.detail, job.done);
     text.setAttribute('aria-label', `第 ${i + 1} 件的內容`);
-    part.append(el('b', '', `${i + 1}. ${job.title}`), who, el('p', 'hint', `建議原因：${job.why}`), text);
+    part.append(el('b', '', `${i + 1}. ${job.title}`), ...(job.maybe ? [el('p', 'sent late', '這件要不要做由你決定。要做就在下面選由誰做。')] : []), who, el('p', 'hint', `建議原因：${job.why}`), text);
     who.addEventListener('change', () => part.classList.toggle('skip', !who.value));
     rows.push({ job, who, text });
     box.append(part);
   }
-  if (plan.note) box.append(section('為什麼這樣列、還有什麼沒列', rich(plan.note)), el('p', 'hint', '想加進來或修改：到最下面的「會後派工」寫下你的決定，再按「列出分工單」。'));
+  if (plan.note) box.append(section('為什麼這樣列、還有什麼沒列', rich(plan.note)), el('p', 'hint', '想加別的工作：到最下面的「會後派工」寫下來，再按「列出分工單」。這次沒選的，之後也能再列。'));
   if (!plan.tasks.length) return box;
   if (!repo) { box.append(el('p', 'hint', '找不到這個專案，沒辦法派工。')); return box; }
   if (!repo.isPrivate) box.append(el('p', 'sent late', '這是公開專案，派出去的內容別人也看得到，請先確認沒有私人內容。'));
   const go = button('照這樣派工', 'button', async () => {
     const picked = rows.filter((r) => r.who.value && !r.sent);
-    if (!picked.length && !lines.length) { note.textContent = '每一件都選了不做。'; note.className = 'note bad'; return; }
+    if (!picked.length && !lines.length) { note.textContent = '還沒有選要做的工作。請先選由誰做。'; note.className = 'note bad'; return; }
     go.disabled = true;
     note.className = 'note'; note.textContent = '派工中…';
     let wrong = null;
@@ -356,7 +357,7 @@ function planCard(t, plan, after) {
 }
 
 // 會議室：像聊天室。規則在 rules.js，順序由派工程式控制
-function openRoom(t, asked = false) {
+function openRoom(t) {
   const chat = el('div', 'chat'), state = el('p', 'hint'), done = t.status === 'done';
   state.setAttribute('role', 'status');
   const nodes = [chat, state];
@@ -372,17 +373,17 @@ function openRoom(t, asked = false) {
     tip.setAttribute('role', 'status');
     want.rows = 3;
     want.value = drafts.get(key) || '';
-    want.placeholder = '你的決定，或想加的工作（可以不寫）';
+    want.placeholder = '想加的工作或要求（可以不寫）';
     want.setAttribute('aria-label', want.placeholder);
     want.addEventListener('input', () => drafts.set(key, want.value));
     const ask = button('列出分工單', '', async () => {
       if (demo) return;
       if (!chosen()) { tip.textContent = '請先選專案。'; tip.className = 'note bad'; return; }
       ask.disabled = true;
-      try { await reply(t, `${projectMark(chosen().name)}${PLAN.mark}\n${want.value.trim() ? `我的決定：${want.value.trim()}\n\n請照我的決定和目前的討論列出分工單。` : '請照目前的討論列出分工單。'}`, getToken(), false, t.status === 'done'); drafts.delete(key); want.value = ''; sent.set(t.repo, Date.now()); tip.textContent = ''; if (t.status === 'done') { t.status = 'meeting'; show(); openRoom(t, true); return; } wait = true; await draw(); } catch (e) { tip.textContent = `沒有送出：${e.message}`; tip.className = 'note bad'; } finally { ask.disabled = false; }
+      try { await reply(t, `${projectMark(chosen().name)}${PLAN.mark}\n${want.value.trim() ? `我的決定：${want.value.trim()}\n\n請照我的決定和目前的討論列出分工單。` : '請照目前的討論列出分工單。'}`, getToken()); drafts.delete(key); want.value = ''; sent.set(t.repo, Date.now()); tip.textContent = ''; wait = true; await draw(); } catch (e) { tip.textContent = `沒有送出：${e.message}`; tip.className = 'note bad'; } finally { ask.disabled = false; }
     });
     setProject = (name) => { const r = data.repos?.find((x) => x.name === name); if (r && !pick.value) pick.value = r.full; }; // 帶入上次選的專案
-    nodes.push(section('會後派工', el('p', 'hint', '把討論結果交給 Claude Code 或 Codex 做。會先列出分工單，一次最多兩件，由誰做給你選。大家請你決定的事，寫在這裡就會一起列進去。會議結束後也可以列，會重新打開這場會議。'), pick, want, ask, tip));
+    nodes.push(section('會後派工', el('p', 'hint', '把討論結果交給 Claude Code 或 Codex 做。會先列出分工單，一次最多兩件，由誰做給你選。還沒決定的事也會列出來讓你選。會議結束後也可以列，不會重新開會。'), pick, want, ask, tip));
   }
   const more = el('p', 'links');
   if (t.record) more.append(link(t.record, '會議紀錄'));
@@ -392,7 +393,7 @@ function openRoom(t, asked = false) {
   openedTask = t;
   if (demo) { chat.append('這裡會顯示大家的討論。'); return; }
   chat.append(el('p', 'hint', '讀取中…'));
-  let count = -1, seen = '', busy = false, wait = asked;
+  let count = -1, seen = '', busy = false, wait = false, late = false; // late：會議結束後正在列分工單
   const cards = new Map(); // 分工單只畫一次，選到一半不會被更新洗掉
   const statusOf = (url) => data.tasks.find((x) => x.url === url);
   const bubble = ({ who, text, at, full, no, project }, i, list) => {
@@ -427,9 +428,10 @@ function openRoom(t, asked = false) {
       const asked = list.some((x) => x.who === 'Angus'), next = nextUp(list);
       for (const x of list) if (x.who === 'Angus') { x.full = x.text.includes(FULL); x.project = projectOf(x.text); x.text = clean(x.text); if (x.project) setProject(x.project.repo); }
       if (r.talking) wait = false;
-      const live = (r.talking || wait) && asked && !r.closed;
+      const live = r.closed ? next?.no === PLAN.no : (r.talking || wait) && asked;
+      late = r.closed && live;
       const now = !next ? '準備中…' : `${next.no ? `${stageName(next.no)}：` : ''}${next.no === PLAN.no ? '正在整理…' : next.together ? '大家正在各自寫，互相看不到…' : `${MEMBERS[next.agent]} 正在想…`}`;
-      state.textContent = r.closed ? '會議已經結束。' : !live ? (asked ? '輪到你說話。' : '') : Date.now() - Date.parse(list.at(-1).at) > 300e3 ? '等了一陣子還沒有人說話。請確認家裡電腦有開機。' : now;
+      state.textContent = r.closed && !live ? '會議已經結束。' : !live ? (asked ? '輪到你說話。' : '') : Date.now() - Date.parse(list.at(-1).at) > 300e3 ? '等了一陣子還沒有人說話。請確認家裡電腦有開機。' : now;
       state.classList.toggle('thinking', !!live);
       const now2 = list.filter((x) => x.who === '派工').flatMap((x) => [...x.text.matchAll(/\((https:[^)]+)\)/g)].map((m) => statusOf(m[1])?.status)).join();
       if (list.length !== count || now2 !== seen) {
@@ -441,10 +443,10 @@ function openRoom(t, asked = false) {
     } catch (e) { console.error(e); state.textContent = `讀不到內容：${e.message}`; } finally { busy = false; }
   }
   draw();
-  if (!done) {
+  {
     const timer = setInterval(() => {
-      if (openedTask !== t || !$('dialog').open || t.status === 'done') { clearInterval(timer); return; }
-      if (!document.hidden) draw();
+      if (openedTask !== t || !$('dialog').open) { clearInterval(timer); return; }
+      if (!document.hidden && (t.status !== 'done' || late)) draw();
     }, 6000);
   }
 }

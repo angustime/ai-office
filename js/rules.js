@@ -10,8 +10,9 @@ export const ROUNDS = [
 export const PLAN = { no: 4, mark: '【分工單】', name: '會後派工・分工單', order: ['claude'] };
 export const DIRECT = '【直接派】';
 export const AFTER = [
-  '開會時選了專案，第三輪結束後會列出分工單，最多兩件。',
-  '大家請 Angus 決定、但他還沒回答的事不會列進去。在「會後派工」寫下決定，再按「列出分工單」就會加入。',
+  '開會時選了專案，第三輪結束後會列出分工單：大家有共識的最多兩件，要不要做還沒決定的最多兩件。',
+  '還沒決定的會先選「先不做」，Angus 選了由誰做才會派。',
+  '會議結束後也可以列分工單，不會重新開會。',
   '每件工作由誰做，由 Angus 選：Claude Code、Codex，或不做。',
   '選「討論完直接派」就照建議的人選自動派工。還有事要 Angus 決定時，會停下來等他。',
   '公開專案一律要 Angus 先看過，因為分工單別人也看得到。',
@@ -19,6 +20,8 @@ export const AFTER = [
 ];
 const STAGES = [...ROUNDS, PLAN];
 export const stageName = (no) => STAGES[no - 1]?.name || '';
+// 要列分工單，但會議已經結束：只列分工單，不重新開會
+export const wantsPlan = (words) => words.some((w) => w.includes(PLAN.mark));
 export const projectMark = (repo, direct) => `【派工專案：${repo}】${direct ? DIRECT : ''}`;
 export const projectOf = (text) => { const m = /【派工專案：([\w.-]+)】(【直接派】)?/.exec(text); return m ? { repo: m[1], direct: !!m[2] } : null; };
 // 拿掉給程式看的記號，只留 Angus 寫的話
@@ -28,15 +31,16 @@ export const clean = (text) => [FULL, PLAN.mark, DIRECT].reduce((s, m) => s.repl
 export function parsePlan(text) {
   const raw = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)), str = (x, n) => String(x ?? '').trim().slice(0, n);
   if (!Array.isArray(raw.tasks)) throw new Error('分工單格式不對');
+  const tasks = raw.tasks.map((t) => ({ title: str(t.title, 40), detail: str(t.detail, 1500), done: str(t.done, 600), who: t.who === 'codex' ? 'codex' : 'claude-code', why: str(t.why, 200).replace(/claude-code/gi, 'Claude Code').replace(/codex/gi, 'Codex'), ...(t.maybe === true && { maybe: true }) })).filter((t) => t.title && t.detail);
   return {
     ask: str(raw.ask, 600), note: str(raw.note, 1000),
-    tasks: raw.tasks.slice(0, 2).map((t) => ({ title: str(t.title, 40), detail: str(t.detail, 1500), done: str(t.done, 600), who: t.who === 'codex' ? 'codex' : 'claude-code', why: str(t.why, 200).replace(/claude-code/gi, 'Claude Code').replace(/codex/gi, 'Codex') })).filter((t) => t.title && t.detail),
+    tasks: [...tasks.filter((t) => !t.maybe).slice(0, 2), ...tasks.filter((t) => t.maybe).slice(0, 2)], // 有共識的在前面
   };
 }
 // 存進工作單：前面給人看，最後一行給網頁讀
 export function packPlan(plan) {
   const name = { codex: 'Codex', 'claude-code': 'Claude Code' };
-  const lines = plan.tasks.flatMap((t, i) => [`**${i + 1}. ${t.title}**`, t.detail, `- 完成標準：${t.done}`, `- 建議人選：${name[t.who]}（${t.why}）`, '']);
+  const lines = plan.tasks.flatMap((t, i) => [`**${i + 1}. ${t.title}**${t.maybe ? '（要不要做由 Angus 決定）' : ''}`, t.detail, `- 完成標準：${t.done}`, `- 建議人選：${name[t.who]}（${t.why}）`, '']);
   return [...(lines.length ? lines : ['這次沒有適合派給 code 的工作。']), ...(plan.note ? [plan.note] : []), ...(plan.ask ? [`**派工前要 Angus 先決定：**${plan.ask}`] : []), `<!--分工 ${JSON.stringify(plan).replace(/[<>]/g, (c) => (c === '<' ? '\\u003c' : '\\u003e'))}-->`].join('\n');
 }
 export function unpackPlan(text) {
