@@ -79,7 +79,7 @@ export async function loadOffice(token) {
     }
   });
   if (fatal) throw fatal;
-  return { tasks, board, names, failed, repoCount: repos.length };
+  return { tasks, board, names, failed, repos: repos.map((r) => ({ name: r.name, full: r.full_name, isPrivate: r.private })) };
 }
 
 const MINE = '**Angus 回覆：**';
@@ -127,10 +127,11 @@ export async function saveBoard(board, body, token) {
   return body;
 }
 
-// 交代新工作：開在放白板的私人儲存庫
-export async function assign(board, agentName, text, token) {
+// 交代新工作：full 是儲存庫全名。開頭的記號讓 scripts/replies.mjs 認得
+export const boardRepo = (board) => board.api.split('/').slice(2, 4).join('/');
+export async function assign(full, agentName, text, token) {
   const title = text.split('\n')[0].trim();
-  await call('POST', board.api.replace(/\/\d+$/, ''), token, { title: title.length > 40 ? `${title.slice(0, 40)}…` : title, body: text, labels: [agentName] });
+  await call('POST', `/repos/${full}/issues`, token, { title: title.length > 40 ? `${title.slice(0, 40)}…` : title, body: `**Angus 交代：**\n\n${text}`, labels: [agentName] });
 }
 
 // 沒有金鑰時的示範內容（全部是假的）
@@ -138,7 +139,7 @@ export function demoOffice() {
   const now = new Date().toISOString();
   const mk = (n, o) => ({ id: `demo#${n}`, repo: '示範專案', kind: '工作單', isMeeting: false, url: null, chat: null, record: null, updated: now, closed: null, ...o });
   return {
-    failed: [], repoCount: 0,
+    failed: [], repos: [{ name: '示範專案', full: '', isPrivate: true }],
     board: { title: '注意事項（示範）', body: '- 這裡會顯示你寫的工作規則\n- 備份位置：GitHub、G 槽\n- 每個專案開發都要遵守', url: null, updated: now },
     names: {},
     tasks: [

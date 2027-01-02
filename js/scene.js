@@ -75,7 +75,7 @@ export async function createScene({ canvas, overlay, onPerson }) {
     goTo(a, node, () => { a.pose = pose; a.hidden = hide; a.until = performance.now() + rand(min, max) * 1000; });
   }
 
-  // 在座位、咖啡吧、洗手間之間走動；三位 AI 也會去 Angus 的辦公室
+  // 在座位、咖啡吧、洗手間之間走動；常駐的 AI 也會去 Angus 的辦公室
   function next(a, now) {
     if (a.node !== a.home) return goHome(a);
     if (still.matches) { a.until = Infinity; return; }
@@ -83,7 +83,7 @@ export async function createScene({ canvas, overlay, onPerson }) {
     const trips = [], coffee = ['CF1', 'CF2'].filter(free);
     if (coffee.length) trips.push(() => visit(a, pick(coffee), 'coffee', 7, 13));
     if (free('WC')) trips.push(() => visit(a, 'WC', 'stand', 5, 9, true));
-    if (a.id in OWN_SEATS && a.id !== 'angus' && free('V')) trips.push(() => visit(a, 'V', 'stand', 6, 12));
+    if (a.id in OWN_SEATS && a.id !== 'angus' && actors.get('angus')?.place === 'seat' && free('V')) trips.push(() => visit(a, 'V', 'stand', 6, 12));
     if (trips.length) pick(trips)();
     else a.until = now + 15000; // 都有人，等一下再去
   }

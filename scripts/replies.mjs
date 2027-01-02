@@ -7,13 +7,13 @@ import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { findRepo } from './punch.mjs';
 
-const OWNER = 'angustime', MINE = '**Angus 回覆：**', SKIP = new Set(['ai-office-notes']), DAYS = 7;
+const OWNER = 'angustime', MINE = '**Angus 回覆：**', NEW = '**Angus 交代：**', SKIP = new Set(['ai-office-notes']), DAYS = 7;
 const OTHERS = ['Codex', 'ChatGPT', 'Gemini']; // 這些工作單的回覆不是給 Claude Code 的
 
-const PART = '(first: 10, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number title state labels(first: 20) { nodes { name } } comments(last: 15) { nodes { databaseId createdAt body author { login } } } } }';
+const PART = '(first: 10, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { databaseId number title state createdAt body author { login } labels(first: 20) { nodes { name } } comments(last: 15) { nodes { databaseId createdAt body author { login } } } } }';
 export const QUERY = `{ viewer { repositories(first: 60, ownerAffiliations: OWNER, isArchived: false) { nodes { name issues${PART} pullRequests${PART} } } } }`;
 
-// 只採信 Angus 帳號、由網頁送出的回覆；公開專案裡別人的留言一律不讀
+// 只採信 Angus 帳號、由網頁送出的回覆和新工作；公開專案裡別人的留言一律不讀
 export function pickReplies(data, now = Date.now()) {
   const found = [];
   for (const repo of data.data.viewer.repositories.nodes) {
@@ -21,13 +21,15 @@ export function pickReplies(data, now = Date.now()) {
     for (const item of [...repo.issues.nodes, ...repo.pullRequests.nodes]) {
       const labels = item.labels.nodes.map((l) => l.name);
       if (!labels.includes('Claude Code') && labels.some((l) => OTHERS.includes(l))) continue;
+      const ok = (x, mark) => x.author?.login === OWNER && x.body.startsWith(mark) && now - Date.parse(x.createdAt) <= DAYS * 86400e3;
+      const add = (x, mark, extra) => found.push({ id: x.databaseId, at: x.createdAt, repo: repo.name, number: item.number, title: item.title, closed: item.state !== 'OPEN', text: x.body.slice(mark.length).trim(), ...extra });
+      if (item.state === 'OPEN' && ok(item, NEW)) add(item, NEW, { fresh: true });
       for (const c of item.comments.nodes) {
-        if (c.author?.login !== OWNER || !c.body.startsWith(MINE) || now - Date.parse(c.createdAt) > DAYS * 86400e3) continue;
-        found.push({ id: c.databaseId, repo: repo.name, number: item.number, title: item.title, closed: item.state !== 'OPEN', text: c.body.slice(MINE.length).trim() });
+        if (ok(c, MINE)) add(c, MINE);
       }
     }
   }
-  return found.sort((a, b) => a.id - b.id);
+  return found.sort((a, b) => (a.at < b.at ? -1 : 1));
 }
 
 // mine：這個對話正在做的專案。其他專案只在沒有指定專案的資料夾提一次，之後打開該專案時仍會讀到
@@ -38,7 +40,7 @@ export function decide(replies, mine, atRoot, seen) {
 }
 
 export function message({ work, tell }) {
-  const line = (r) => `- ${r.repo} 工作單 ${r.number}「${r.title}」${r.closed ? '（Angus 已標成完成，不用再做）' : ''}：\n  ${r.text.replace(/\n/g, '\n  ')}`;
+  const line = (r) => `- ${r.repo} 工作單 ${r.number}「${r.title}」${r.closed ? '（Angus 已標成完成，不用再做）' : r.fresh ? '（新交代的工作）' : ''}：\n  ${r.text.replace(/\n/g, '\n  ')}`;
   const out = [];
   if (work.length) out.push(`Angus 在「AI 虛擬辦公室」網頁對這個專案送出了新回覆。和 Angus 這次說的話一起處理；兩邊不一致時，以這次對話說的為準：\n${work.map(line).join('\n')}`);
   if (tell.length) out.push(`其他專案也有 Angus 的新回覆。先不要動手，只要在回答最後提醒 Angus 有這些回覆，問要不要處理：\n${tell.map(line).join('\n')}`);

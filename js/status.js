@@ -8,9 +8,9 @@ export const AGENTS = [
 ];
 const BOSS = { id: 'angus', name: 'Angus', color: '#3D352F' };
 
-// 常駐人物用的圖；做專案的人從 WORKER_LOOKS 挑
-const LOOKS = { angus: 'angus', claude: 'claude', chatgpt: 'chatgpt', gemini: 'gemini' };
-export const WORKER_LOOKS = ['worker-1', 'worker-2'];
+// 六位常駐人物用的圖。開會只有前四位；Codex 和 Claude Code 做專案，同時做好幾個專案時會多出同造型的人手
+const LOOKS = { angus: 'angus', claude: 'claude', chatgpt: 'chatgpt', gemini: 'gemini', codex: 'worker-1', 'claude-code': 'worker-2' };
+export const CODERS = ['codex', 'claude-code'];
 
 export const STATUS = {
   answer: { text: '等你回答', rank: 0 },
@@ -91,6 +91,7 @@ export function toTask(raw, repo) {
     url: safeUrl(raw.html_url),
     chat: linkAfter(raw.body, '對話'),
     record: linkAfter(raw.body, '會議紀錄'),
+    created: raw.created_at || '',
     updated: raw.updated_at,
     closed: raw.closed_at || null,
   };
@@ -131,8 +132,8 @@ export function officePeople(tasks, names = {}) {
 
   const people = [{ ...BOSS, look: LOOKS.angus, place: meeting ? 'meeting' : 'seat', mode: meeting ? 'meeting' : 'idle', task: null, count: sorted.filter((t) => NEEDS_ANGUS.has(t.status)).length, tasks: [] }];
 
-  // 固定三位：開會優先，平常坐自己的位子；接到工作（例如 ChatGPT 生圖）時名牌加上專案
-  for (const a of AGENTS.filter((x) => LOOKS[x.id])) {
+  // 聊天的三位：開會優先，平常坐自己的位子；接到工作（例如 ChatGPT 生圖）時名牌加上專案
+  for (const a of AGENTS.filter((x) => !CODERS.includes(x.id))) {
     const mine = desk.filter((t) => t.agent === a.id);
     const inMeeting = sorted.filter((t) => t === meeting && t.agent === a.id && NEEDS_ANGUS.has(t.status));
     let state = { place: 'seat', mode: 'idle', task: null, count: 0 };
@@ -141,17 +142,16 @@ export function officePeople(tasks, names = {}) {
     people.push({ ...a, look: LOOKS[a.id], ...state, tasks: sorted.filter((t) => t.agent === a.id) });
   }
 
-  // 做專案的人：一個專案一張桌子（同一專案兩種工具同時做，就各坐一張）
-  const groups = new Map();
-  for (const t of desk) {
-    if (LOOKS[t.agent]) continue;
-    const key = `${t.repo}/${t.agent}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(t);
-  }
-  for (const [key, list] of groups) {
-    const a = AGENTS.find((x) => x.id === list[0].agent);
-    people.push({ ...a, id: key, look: WORKER_LOOKS[hash(key) % WORKER_LOOKS.length], place: 'desk', project: projectName(list[0].repo, names), ...summary(list), tasks: list });
+  // 做專案的兩位：自己坐在位子上做最早開始的專案；同時還有別的專案，就多派人手坐其他桌子
+  for (const a of AGENTS.filter((x) => CODERS.includes(x.id))) {
+    const groups = new Map();
+    for (const t of desk.filter((x) => x.agent === a.id)) groups.set(t.repo, [...(groups.get(t.repo) || []), t]);
+    const start = (list) => list.map((t) => t.created || '').sort()[0];
+    const [first, ...more] = [...groups.values()].sort((x, y) => (start(x) < start(y) ? -1 : start(x) > start(y) ? 1 : 0));
+    const elsewhere = new Set(more.flat());
+    const busy = (list) => ({ project: projectName(list[0].repo, names), ...summary(list) });
+    people.push({ ...a, look: LOOKS[a.id], place: 'seat', mode: 'idle', task: null, count: 0, ...(first && busy(first)), tasks: sorted.filter((t) => t.agent === a.id && !t.isMeeting && !elsewhere.has(t)) });
+    for (const list of more) people.push({ ...a, id: `${list[0].repo}/${a.id}`, look: LOOKS[a.id], place: 'desk', ...busy(list), tasks: list });
   }
   return people;
 }

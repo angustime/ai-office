@@ -53,11 +53,11 @@ G 槽連不上不用停。不做 G 槽備份，改在 WORKLOG.md 最上方加「
 - 2027-01-02：Angus 要在網頁上直接回覆、改白板，不要跳到 GitHub。金鑰的 Issues 改成可讀寫，其他維持唯讀；只有 Angus 按下按鈕才寫入。
 - 2027-01-02：會議用 GitHub 會議單表示狀態，紀錄留在 Google 雲端硬碟。
 - 2027-01-02：白板寫所有專案都要遵守的工作規則，手機和電腦要同步。
-- 2027-01-02：常駐人物是 Angus、Claude、ChatGPT、Gemini，開會固定這四位。Muse 不出現（不確定能不能接進來）。
-- 2027-01-02：一個專案一張桌子，標「工作中」就有人入座，標「收工」就離開。
-- 2027-01-02：角色圖用人物名稱命名：angus（原本叫 codex，黑髮眼鏡男生）、claude、chatgpt、gemini；做專案的人是 worker-1（原本叫 muse）和 worker-2（原本叫 claude-code），隨機出現。
+- 2027-01-02：常駐人物是 Angus、Claude、ChatGPT、Gemini、Claude Code、Codex，不管有沒有工作都在辦公室。開會固定前四位。Muse 不出現（不確定能不能接進來）。
+- 2027-01-02：Claude Code 和 Codex 在自己的位子做最早開始的專案；同時有其他專案才多派人手，一個專案一張桌子，標「收工」就離開。
+- 2027-01-02：角色圖用人物名稱命名：angus（原本叫 codex，黑髮眼鏡男生）、claude、chatgpt、gemini；worker-1（原本叫 muse）是 Codex，worker-2（原本叫 claude-code）是 Claude Code。
 - 2027-01-02：辦公室是輔助的顯示和討論工具，不是必經的工作流程。平常在各 AI App 直接處理。
-- 2027-01-02：固定座位：Angus 在主管室，ChatGPT、Claude、Gemini 在上排。沒開會時在座位、Angus 辦公室、咖啡吧、洗手間之間走動。
+- 2027-01-02：固定座位：Angus 在主管室，ChatGPT、Claude、Gemini、Claude Code 在上排，Codex 在下排右邊。沒開會時在座位、Angus 辦公室、咖啡吧、洗手間之間走動。
 - 2027-01-02：白板縮小，放在上排桌子上方，不可以擋到任何物品。板上的字看不清楚沒關係，點開看內容。
 - 2027-01-02：會議室旁是會動的魚缸（原本是窗戶）。
 - 2027-01-02：打開 AI App 的順序是桌面版、手機版、網頁版。

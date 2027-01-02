@@ -1,9 +1,9 @@
 // 執行：node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toTask, trusted, safeUrl, linkAfter, officePeople, parseNames, agentOf, WORKER_LOOKS } from '../js/status.js';
+import { toTask, trusted, safeUrl, linkAfter, officePeople, parseNames, agentOf } from '../js/status.js';
 import { NODES, route, MEETING_SEATS, OWN_SEATS, DESKS } from '../js/map.js';
-import { loadOffice, loadReport, reply, addToBoard, saveBoard, assign } from '../js/github.js';
+import { loadOffice, loadReport, reply, addToBoard, saveBoard, assign, boardRepo } from '../js/github.js';
 import { appChoices, deviceOf } from '../js/apps.js';
 
 const repo = { name: 'demo', full_name: 'me/demo', private: true };
@@ -59,26 +59,35 @@ const task = (n, labels, r = repo, o = {}) => toTask(issue({ number: n, labels: 
 const named = (name) => ({ ...repo, name, full_name: 'me/' + name });
 const who = (list, id) => list.find((p) => p.id === id);
 
-test('平常只有四位，各坐自己的固定位子', () => {
+test('平常六位都在，各坐自己的固定位子', () => {
   const p = officePeople([task(1, ['Codex']), task(2, [], repo, { state: 'closed', state_reason: 'completed', closed_at: now })]);
-  assert.deepEqual(p.map((x) => x.id), ['angus', 'claude', 'chatgpt', 'gemini']);
+  assert.deepEqual(p.map((x) => x.id), ['angus', 'claude', 'chatgpt', 'gemini', 'codex', 'claude-code']);
   assert.ok(p.every((x) => x.place === 'seat'));
-  assert.deepEqual(OWN_SEATS, { angus: 'BOSS', chatgpt: 'D1', claude: 'D2', gemini: 'D3' });
+  assert.deepEqual(OWN_SEATS, { angus: 'BOSS', chatgpt: 'D1', claude: 'D2', gemini: 'D3', 'claude-code': 'D4', codex: 'D8' });
   assert.ok(Object.values(OWN_SEATS).every((s) => !DESKS.includes(s))); // 做專案的人不會坐到固定位子
 });
 
-test('一個專案一張桌子，名牌有專案簡稱和工具名稱', () => {
+test('Claude Code 和 Codex 在自己的位子做專案，名牌有專案簡稱', () => {
   const p = officePeople([task(1, ['Claude Code', '工作中'], named('aa')), task(2, ['Claude Code', '等你回答'], named('aa')), task(3, ['Codex', '工作中'], named('bb'))], parseNames('- aa：日語\n- bb: 台彩'));
-  const w = p.filter((x) => x.place === 'desk');
-  assert.deepEqual(w.map((x) => [x.project, x.name, x.mode]).sort(), [['台彩', 'Codex', 'working'], ['日語', 'Claude Code', 'waiting']]);
-  assert.ok(w.every((x) => WORKER_LOOKS.includes(x.look)));
+  assert.equal(p.length, 6);
+  const show = (id) => { const x = who(p, id); return [x.place, x.project, x.mode]; };
+  assert.deepEqual(show('claude-code'), ['seat', '日語', 'waiting']);
+  assert.deepEqual(show('codex'), ['seat', '台彩', 'working']);
 });
 
-test('說收工就離開，但等你審核的事仍留在清單', () => {
-  assert.equal(officePeople([task(1, ['Codex', '工作中', '收工'])]).length, 4);
+test('同時做兩個專案：本人做先開始的，另一個多派一人坐其他桌子', () => {
+  const p = officePeople([task(1, ['Claude Code', '工作中'], named('aa'), { created_at: '2027-01-02T00:00:00Z' }), task(2, ['Claude Code', '等你回答'], named('bb'), { created_at: '2027-01-03T00:00:00Z' })]);
+  assert.equal(who(p, 'claude-code').project, 'aa');
+  assert.deepEqual(who(p, 'claude-code').tasks.map((t) => t.repo), ['aa']);
+  assert.equal(who(p, 'bb/claude-code').place, 'desk');
+});
+
+test('收工後人還在座位休息，等你審核的事仍留在清單', () => {
   const t = task(2, ['Codex', '等你審核', '收工']);
   assert.equal(t.status, 'review');
-  assert.equal(officePeople([t]).length, 4);
+  const p = officePeople([t, task(1, ['Claude Code', '工作中', '收工'])]);
+  assert.equal(p.length, 6);
+  assert.ok(p.every((x) => x.mode === 'idle'));
   assert.equal(task(3, ['工作中', '收工']).status, 'off');
 });
 
@@ -92,7 +101,7 @@ test('開會時固定四位進會議室，做專案的人留在座位', () => {
   const p = officePeople([task(1, ['會議', '等你拍板']), task(2, ['Codex', '工作中']), task(3, ['ChatGPT', '工作中'])]);
   for (const id of ['angus', 'claude', 'chatgpt', 'gemini']) assert.equal(who(p, id).place, 'meeting');
   assert.equal(who(p, 'claude').mode, 'waiting');
-  assert.equal(who(p, 'demo/codex').place, 'desk');
+  assert.equal(who(p, 'codex').place, 'seat');
 });
 
 test('每個地點都走得到', () => {
@@ -174,10 +183,10 @@ test('白板：新增接在最新內容後面；整份儲存時不蓋掉別處�
   assert.equal(w.length, 1);
 });
 
-test('交代新工作：開在白板所在的儲存庫並標上名字', async (ctx) => {
+test('交代新工作：開在指定的儲存庫並標上名字', async (ctx) => {
   const w = fake(ctx, {});
-  await assign(B, 'ChatGPT', '畫一張圖\n要藍色', 'x');
-  assert.deepEqual(w, [['POST', '/repos/me/notes/issues', { title: '畫一張圖', body: '畫一張圖\n要藍色', labels: ['ChatGPT'] }]]);
+  await assign(boardRepo(B), 'ChatGPT', '畫一張圖\n要藍色', 'x');
+  assert.deepEqual(w, [['POST', '/repos/me/notes/issues', { title: '畫一張圖', body: '**Angus 交代：**\n\n畫一張圖\n要藍色', labels: ['ChatGPT'] }]]);
 });
 
 test('打開 App：電腦先桌面版，手機先手機版，最後網頁版', () => {

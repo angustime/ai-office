@@ -1,5 +1,5 @@
-import { AGENTS, STATUS, NEEDS_ANGUS, officePeople, projectName, sortTasks, linkAfter } from './status.js';
-import { getToken, setToken, clearToken, loadOffice, demoOffice, loadReport, reply, addToBoard, saveBoard, assign } from './github.js';
+import { AGENTS, CODERS, STATUS, NEEDS_ANGUS, officePeople, projectName, sortTasks, linkAfter } from './status.js';
+import { getToken, setToken, clearToken, loadOffice, demoOffice, loadReport, reply, addToBoard, saveBoard, assign, boardRepo } from './github.js';
 import { qr } from './qr.js';
 import { appChoices, deviceOf } from './apps.js';
 import { createScene } from './scene.js';
@@ -197,6 +197,7 @@ async function openTask(t) {
   if (t.record) more.append(link(t.record, '會議紀錄'));
   if (t.url) more.append(link(t.url, '在 GitHub 看'));
   if (more.childNodes.length) nodes.push(more);
+  if (agent && (CODERS.includes(agent.id) || data.board || demo)) nodes.push(button(`交代 ${agent.name} 別的工作`, '', () => openDialog(agent.name, newWork(agent), apps(agent.id, null))));
   openDialog(t.title, ...nodes);
   if (demo) { report.replaceChildren('這裡會顯示 AI 回報的內容。'); return; }
   try {
@@ -213,6 +214,30 @@ async function openTask(t) {
   } catch (e) { console.error(e); report.replaceChildren(el('p', 'bad', `讀不到內容：${e.message}`)); }
 }
 
+// 交代新工作。做專案的兩位要選專案，其他人記在放白板的私人儲存庫
+function newWork(a) {
+  const coder = CODERS.includes(a.id), nodes = [];
+  let pick = null;
+  if (coder) {
+    const notes = data.board?.api && boardRepo(data.board);
+    pick = el('select');
+    pick.setAttribute('aria-label', '專案');
+    pick.append(new Option('選擇專案…', ''));
+    const list = data.repos.filter((r) => r.full !== notes).map((r) => ({ ...r, label: projectName(r.name, data.names) })).sort((x, y) => x.label.localeCompare(y.label, 'zh-TW'));
+    for (const r of list) pick.append(new Option(r.label, r.full));
+    const warn = el('p', 'hint');
+    pick.addEventListener('change', () => { warn.textContent = list.find((r) => r.full === pick.value)?.isPrivate === false ? '這個專案是公開的，你寫的內容別人也看得到。' : ''; });
+    nodes.push(pick, warn);
+  }
+  nodes.push(writer(`new/${a.id}`, `要請 ${a.name} 做什麼？`, [{ text: '送出', cls: 'button', run: async (w) => {
+    if (coder && !pick.value) throw new Error('請先選專案');
+    await assign(coder ? pick.value : boardRepo(data.board), a.name, w, getToken());
+    if (a.id === 'claude-code') return '已送出。下次你在家裡電腦對 Claude Code 說話時，它會讀到。';
+    return `已記成工作單。${a.name} 不會自己開始，請打開 App ${await copy(w) ? '貼上（已經幫你複製好了）' : '告訴它內容'}。`;
+  } }]));
+  return section('交代新工作', ...nodes);
+}
+
 function openPerson(id) {
   const p = people.find((x) => x.id === id);
   if (!p) return;
@@ -220,16 +245,11 @@ function openPerson(id) {
   if (p.mode === 'meeting') { openMeeting(); return; }
   const open = p.tasks.filter((t) => t.status !== 'done'), done = p.tasks.filter((t) => t.status === 'done');
   if (open.length === 1) { openTask(open[0]); return; }
-  const nodes = [], list = el('ul', 'tasks');
+  const agent = AGENTS.find((a) => a.name === p.name), nodes = [], list = el('ul', 'tasks');
   if (open.length) { fill(list, open); nodes.push(el('p', 'hint', '點標題看回報和回覆。'), list); }
-  else {
-    nodes.push(el('p', 'empty', '現在沒有工作。'));
-    if (data.board?.api || demo) nodes.push(section('交代新工作', writer(`new/${p.id}`, `要請 ${p.name} 做什麼？`, [{ text: '記成工作單', cls: 'button', run: async (w) => {
-      await assign(data.board, p.name, w, getToken());
-      return `已記成工作單。${p.name} 不會自己開始，請打開 App ${await copy(w) ? '貼上（已經幫你複製好了）' : '告訴它內容'}。`;
-    } }])));
-  }
-  nodes.push(apps(p.id, null));
+  else nodes.push(el('p', 'empty', '現在沒有工作。'));
+  if (CODERS.includes(agent.id) || data.board || demo) nodes.push(newWork(agent));
+  nodes.push(apps(agent.id, null));
   if (done.length) { const old = el('ul', 'tasks'); fill(old, done); nodes.push(section('最近完成', old)); }
   openDialog(p.project ? `${p.project}・${p.name}` : p.name, ...nodes);
 }

@@ -50,9 +50,9 @@ export function route(from, to) {
 }
 
 export const MEETING_SEATS = { chatgpt: 'S1', gemini: 'S2', angus: 'S3', claude: 'S4' };
-// 固定座位：你在主管室，三位 AI 在上排。其餘五張桌子給做專案的人
-export const OWN_SEATS = { angus: 'BOSS', chatgpt: 'D1', claude: 'D2', gemini: 'D3' };
-export const DESKS = ['D6', 'D7', 'D5', 'D8', 'D4'];
+// 固定座位：你在主管室，三位 AI 和 Claude Code 在上排，Codex 在下排右邊。其餘三張給多派的人手
+export const OWN_SEATS = { angus: 'BOSS', chatgpt: 'D1', claude: 'D2', gemini: 'D3', 'claude-code': 'D4', codex: 'D8' };
+export const DESKS = ['D7', 'D6', 'D5'];
 export const SEATED = new Set([...Object.values(MEETING_SEATS), ...Object.values(OWN_SEATS), ...DESKS]);
 
 // 前景：從背景切出來、蓋在角色前面的部分。y 是前後排序用的地面位置。
