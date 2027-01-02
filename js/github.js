@@ -128,7 +128,7 @@ export async function loadReport(task, token) {
     body: (raw.body || '').replace(/^\*\*Angus 交代：\*\*\s*/, ''),
     comments: list.filter((c) => trusted(c, repo)).map((c) => {
       const mine = (c.body || '').startsWith(MINE);
-      return { mine, who: /^\*\*([\w ]+) 回報：\*\*/.exec(c.body || '')?.[1] || ((c.body || '').startsWith('**派工：**') ? '派工' : ''), text: mine ? c.body.slice(MINE.length).trim() : (c.body || '').replace(/^\*\*(?:[\w ]+ 回報|派工)：\*\*\s*/, ''), at: c.created_at };
+      return { mine, review: /^\*\*[\w ]+ 審查：\*\*/.test(c.body || ''), who: /^\*\*([\w ]+) (?:回報|審查)：\*\*/.exec(c.body || '')?.[1] || ((c.body || '').startsWith('**派工：**') ? '派工' : ''), text: mine ? c.body.slice(MINE.length).trim() : (c.body || '').replace(/^\*\*(?:[\w ]+ (?:回報|審查)|派工)：\*\*\s*/, ''), at: c.created_at };
     }),
   };
 }

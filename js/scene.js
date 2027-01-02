@@ -150,7 +150,7 @@ export async function createScene({ canvas, overlay, onPerson }) {
     a.bubble.hidden = p.mode === 'idle';
     if (p.mode === 'idle') return;
     if (p.mode === 'meeting') { a.bubble.append(dots()); return; }
-    if (p.mode === 'working') { a.bubble.append(dots(), ' 工作中'); return; }
+    if (p.mode === 'working') { a.bubble.append(dots(), ` ${p.task?.status === 'checking' ? '審查中' : '工作中'}`); return; }
     // 點對話框和點人物一樣，在網頁裡打開回報和回覆
     const open = document.createElement('button');
     open.type = 'button';

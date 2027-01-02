@@ -16,6 +16,7 @@ export const AFTER = [
   '每件工作由誰做，由 Angus 選：Claude Code、Codex，或不做。',
   '選「討論完直接派」就照建議的人選自動派工。還有事要 Angus 決定時，會停下來等他。',
   '公開專案一律要 Angus 先看過，因為分工單別人也看得到。',
+  '派工時可以選「請另一位審查」：做完自動送審，有問題按一下就請原本的人修改，改完自動再審一次。',
   '做完照舊舉手，Angus 按「可以」才會上線。',
 ];
 const STAGES = [...ROUNDS, PLAN];
@@ -49,6 +50,24 @@ export function unpackPlan(text) {
 }
 // 派給 code 的工作內容。第一行是標題
 export const taskText = (title, detail, done) => [title, detail, done && `完成標準：${done}`].filter(Boolean).join('\n\n');
+
+// 做完請另一位審查。記號寫在交代和回覆裡，最新的算數；審查的人只看不改
+export const CODE_NAMES = { codex: 'Codex', 'claude-code': 'Claude Code' };
+export const otherCoder = (id) => (id === 'codex' ? 'claude-code' : 'codex');
+export const REVIEW = { after: (id) => `【做完由 ${CODE_NAMES[id]} 審查】`, now: (id) => `【請 ${CODE_NAMES[id]} 審查】`, fix: '【照審查修改】', ok: '【沒問題】', bad: '【要修改】', none: '【沒有審查】' };
+export const wantsReview = (text) => /【請 (Codex|Claude Code) 審查】/.test(text);
+export function reviewerOf(texts, maker) {
+  const name = [...texts.join('\n').matchAll(/【(?:做完由|請) (Codex|Claude Code) 審查】/g)].at(-1)?.[1];
+  const id = Object.keys(CODE_NAMES).find((k) => CODE_NAMES[k] === name);
+  return id && id !== maker ? id : null;
+}
+export const noReview = (text) => text.replace(/【(?:做完由|請) (?:Codex|Claude Code) 審查】|【照審查修改】/g, '').trim();
+// 審查的回報 → 結論、給 Angus 看的、給工程師看的
+export function parseReview(text) {
+  const mark = [REVIEW.ok, REVIEW.bad, REVIEW.none].find((m) => new RegExp(`^[\\s*#]*${m}`).test(text)) || '';
+  const [say, tech = ''] = text.replace(new RegExp(`^[\\s*#]*${mark}[*]*`), '').split(/^[\s*#]*【技術說明】[*：:]*/m);
+  return { mark, text: say.trim(), tech: tech.trim() };
+}
 
 // 每一位都要遵守，也會原文寫進給他們的說明
 export const MANNERS = [

@@ -249,3 +249,10 @@ test('專案簡報：交代內容固定，帶去會議時第一行是題目', ()
   assert.ok(isBrief(b) && !isBrief('一般工作'));
   assert.equal(toMeeting(b, '開發目的：記帳\n\n- 自動測試：通過'), '首頁太亂\n手機也要好用\n\n【專案簡報】\n開發目的：記帳');
 });
+
+test('審查時由審查的人坐在位子上，標籤拿掉後換回原本的人', () => {
+  const repo = { name: 'a', full_name: 'angustime/a', private: true }, raw = (...names) => ({ number: 1, title: 't', state: 'open', labels: names.map((name) => ({ name })), updated_at: '2027-01-02' });
+  const t = toTask(raw('Claude Code', 'Codex 審查中'), repo);
+  assert.deepEqual([t.status, t.agent], ['checking', 'codex']);
+  assert.deepEqual([toTask(raw('Claude Code', '等你審核'), repo).agent, officePeople([t]).find((p) => p.id === 'codex').mode], ['claude-code', 'working']);
+});

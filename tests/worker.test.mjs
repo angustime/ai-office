@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { geminiResult, realLinks, newWords, newFails, parseReport, agentOf, firstPrompt, PROTECTED, meetingPrompt, talkOf } from '../scripts/worker.mjs';
 import { isAuto } from '../js/auto.js';
-import { FULL, MANNERS, PLAN, clean, nextUp, packPlan, parsePlan, plan, projectMark, projectOf, speakers, splitRound, unpackPlan, wantsPlan } from '../js/rules.js';
+import { FULL, MANNERS, PLAN, clean, nextUp, packPlan, parsePlan, plan, projectMark, projectOf, speakers, splitRound, unpackPlan, wantsPlan, REVIEW, noReview, parseReview, reviewerOf, wantsReview } from '../js/rules.js';
+import { checkLink, linkNote, linksIn } from '../scripts/evidence.mjs';
 
 const old = '2027-01-02T00:00:00Z', now = Date.parse('2027-01-02T01:00:00Z');
 const c = (id, body, login = 'angustime', created_at = old) => ({ id, body, created_at, user: { login } });
@@ -148,4 +149,27 @@ test('結束的會議列分工單：不會重跑討論', () => {
   assert.deepEqual(plan(words.join('\n'), 3, projectOf(words[1])), [{ no: 4, agent: 'claude' }]);
   assert.equal(nextUp(words.map((text) => ({ who: 'Angus', text }))).no, 4);
   assert.equal(nextUp([{ who: 'Angus', text: '問題' }, { who: 'Claude', no: 0, text: 'x' }, ...words.map((text) => ({ who: 'Angus', text }))]).no, 4);
+});
+
+test('審查：誰來審、結論和技術說明分開', () => {
+  const ask = `做首頁\n\n${REVIEW.after('codex')}`;
+  assert.equal(reviewerOf([ask], 'claude-code'), 'codex');
+  assert.equal(reviewerOf([ask], 'codex'), null); // 不能自己審自己
+  assert.equal(reviewerOf([ask, REVIEW.now('claude-code')], 'codex'), 'claude-code');
+  assert.equal(reviewerOf(['沒有寫'], 'codex'), null);
+  assert.ok(wantsReview(REVIEW.now('codex')) && !wantsReview(ask));
+  assert.equal(noReview(`${REVIEW.fix}\n第 2 點不用改`), '第 2 點不用改');
+  assert.equal(noReview(ask), '做首頁');
+  assert.deepEqual(parseReview('**【要修改】**\n\n1. 嚴重：連結錯了\n\n【技術說明】\n1. a.js'), { mark: '【要修改】', text: '1. 嚴重：連結錯了', tech: '1. a.js' });
+  assert.deepEqual(parseReview('【沒問題】\n都看過了'), { mark: '【沒問題】', text: '都看過了', tech: '' });
+});
+
+test('審查前試開連結：只試這次新加的公開網址', async () => {
+  const diff = "+++ b/a.js\n+ ['名稱', 'https://a.com/q/%5Eabc'],\n+ <a href=\"https://b.com/x?a=1&amp;b=2\">\n-https://old.com/\n https://same.com/\n+ https://a.com/q/%5Eabc\n+ `https://c.com/${id}`\n+ http://d.com https://localhost:3000/ https://10.0.0.1/";
+  assert.deepEqual(linksIn(diff), ['https://a.com/q/%5Eabc', 'https://b.com/x?a=1&b=2']);
+  const get = async (u) => { if (u.includes('none')) throw new Error(); return new Response('<title> 好 </title>', { status: u.includes('block') ? 403 : u.includes('bad') ? 404 : 200 }); };
+  const list = await Promise.all(['https://ok.com/', 'https://block.com/', 'https://bad.com/', 'https://none.com/'].map((u) => checkLink(u, get)));
+  assert.deepEqual(list.map((x) => x.state), ['打得開', '擋住自動檢查', '打不開（404）', '沒有回應']);
+  assert.ok(linkNote(list).startsWith('- 新連結：1 個打得開，3 個要請你自己點一次'));
+  assert.equal(linkNote([]), '');
 });

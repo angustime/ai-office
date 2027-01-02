@@ -17,6 +17,7 @@ export const STATUS = {
   decide: { text: '等你拍板', rank: 0 },
   review: { text: '等你審核', rank: 1 },
   working: { text: '工作中', rank: 2 },
+  checking: { text: '審查中', rank: 2 },
   meeting: { text: '討論中', rank: 2 },
   todo: { text: '待開始', rank: 3 },
   off: { text: '已收工', rank: 3 },
@@ -63,6 +64,7 @@ export function toTask(raw, repo) {
   const isPR = !!raw.pull_request;
   if (labels.includes('白板') || labels.includes('專案簡稱')) return null;
   const isMeeting = !isPR && labels.includes('會議');
+  const reviewing = raw.state !== 'closed' && !isPR && AGENTS.find((a) => labels.includes(`${a.name} 審查中`))?.id;
   let status;
   if (raw.state === 'closed') {
     // 放棄的單子和沒合併就關掉的 PR，不算完成
@@ -73,6 +75,7 @@ export function toTask(raw, repo) {
   else if (labels.includes('等你審核')) status = 'review';
   else if (isMeeting) status = 'meeting';
   else if (labels.includes('收工') && (!isPR || raw.draft)) status = 'off';
+  else if (reviewing) status = 'checking'; // 審查時，由審查的人坐在位子上做
   else if (labels.includes('工作中')) status = 'working';
   else if (isPR) status = raw.draft ? 'working' : 'review';
   else status = 'todo';
@@ -85,7 +88,7 @@ export function toTask(raw, repo) {
     isMeeting,
     status,
     off: labels.includes('收工'), // 收工：人先離開，等你處理的事仍留在清單
-    agent: agentOf(raw) || (isMeeting ? 'claude' : null),
+    agent: (status === 'checking' && reviewing) || agentOf(raw) || (isMeeting ? 'claude' : null),
     api: `/repos/${repo.full_name}/issues/${raw.number}`,
     isPrivate: !!repo.private,
     url: safeUrl(raw.html_url),
@@ -118,7 +121,7 @@ export function hash(text) {
   return h;
 }
 
-const ON_DESK = new Set(['answer', 'decide', 'review', 'working']);
+const ON_DESK = new Set(['answer', 'decide', 'review', 'working', 'checking']);
 
 // 辦公室裡現在有誰、在哪裡、做什麼
 export function officePeople(tasks, names = {}) {

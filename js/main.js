@@ -4,7 +4,7 @@ import { qr } from './qr.js';
 import { PREVIEW_PORT, isAuto } from './auto.js';
 import { briefText, isBrief, toMeeting } from './brief.js';
 import { dayOf, shiftDay, onDay, search } from './diary.js';
-import { AFTER, CONTROL, FULL, MANNERS, MEMBERS, PLAN, ROUNDS, clean, nextUp, projectMark, projectOf, splitRound, stageName, taskText, unpackPlan } from './rules.js';
+import { AFTER, CONTROL, FULL, MANNERS, MEMBERS, PLAN, ROUNDS, clean, nextUp, projectMark, projectOf, splitRound, stageName, taskText, unpackPlan, CODE_NAMES, REVIEW, otherCoder, parseReview } from './rules.js';
 import { appChoices, deviceOf } from './apps.js';
 import { createScene } from './scene.js';
 import { checkUpdate } from './update.js';
@@ -44,7 +44,7 @@ function show() {
   const need = tasks.filter((t) => NEEDS_ANGUS.has(t.status));
   people = officePeople(data.tasks, data.names);
   fill($('need'), need, '目前沒有等你拍板的事。');
-  fill($('active'), tasks.filter((t) => ['working', 'meeting', 'todo', 'off'].includes(t.status)), '目前沒有進行中的工作。');
+  fill($('active'), tasks.filter((t) => ['working', 'checking', 'meeting', 'todo', 'off'].includes(t.status)), '目前沒有進行中的工作。');
   fill($('done'), tasks.filter((t) => t.status === 'done'), '最近 7 天沒有完成的工作。');
   $('needCount').textContent = need.length;
   $('needCount').hidden = !need.length;
@@ -91,7 +91,7 @@ async function refresh() {
 // 有人自動開工時，每 15 秒只重讀那幾個專案，不用等 2 分鐘
 async function quick() {
   if (loading || demo || !data?.repos || document.hidden) return;
-  const only = new Set(data.tasks.filter((t) => t.status === 'working' && isAuto(t.repo, t.agent)).map((t) => t.repo));
+  const only = new Set(data.tasks.filter((t) => ['working', 'checking'].includes(t.status) && isAuto(t.repo, t.agent)).map((t) => t.repo));
   for (const [repo, at] of sent) if (Date.now() - at < 5 * 60e3) only.add(repo);
   if (!only.size) return;
   const mine = generation;
@@ -235,6 +235,7 @@ async function openTask(t, fresh = false) {
     await reply(t, text, getToken(), close);
     sent.set(t.repo, Date.now());
     if (close) return changed ? '已送出。家裡電腦會再測試一次，處理完會在這裡留言。' : '已送出，這件標成完成。';
+    if (words.startsWith(REVIEW.now(otherCoder(t.agent)))) return `已送出。${CODE_NAMES[otherCoder(t.agent)]} 大約半分鐘內會開始審查，審查完會舉手。`;
     if (isAuto(t.repo, t.agent)) return `已送出。家裡電腦開著的話，${agent.name} 大約半分鐘內會接著做，做完會舉手。`;
     const auto = t.agent === 'claude-code';
     const copied = await copy(`【${project}】${t.title}\nAngus 的回覆：${text}\n工作單：${t.url}`);
@@ -258,13 +259,15 @@ async function openTask(t, fresh = false) {
   if (demo) { report.replaceChildren('這裡會顯示 AI 回報的內容。'); return; }
   try {
     const r = await loadReport(t, getToken());
-    const last = r.comments.findLast((c) => !c.mine);
+    const last = r.comments.findLast((c) => !c.mine && !c.review), at = r.comments.indexOf(last), checked = r.comments.findLast((c, i) => c.review && i > at);
     const entry = (c) => { const d = el('div', c.mine ? 'entry mine' : 'entry'); d.append(el('p', 'hint', `${c.mine ? '你的回覆' : '回報'}・${when(c.at)}`), rich(c.text)); return d; };
-    const rest = r.comments.filter((c) => c !== last);
+    const rest = r.comments.filter((c) => c !== last && c !== checked);
     const show = last && new RegExp(`^預覽：(http://[a-z0-9_.-]+\\.localhost:${PREVIEW_PORT}/)$`, 'm').exec(last.text), then = last && /^- 按「可以」後：(.)/m.exec(last.text);
     if (show) last.text = last.text.replace(show[0], '');
     changed = !!then && t.status !== 'done';
     report.replaceChildren(last ? entry(last) : r.body.trim() ? rich(r.body) : el('p', 'empty', '還沒有回報內容。'));
+    if (checked) report.prepend(reviewCard(checked));
+    if (t.status === 'checking') report.prepend(el('p', 'hint', `${agent.name} 正在審查，只會看、不會改。審查完會舉手，這裡會自動更新。`));
     if (t.status === 'working') report.prepend(el('p', 'hint', '正在做你交代的事，做完會舉手，這裡會自動更新。'));
     if (last && isBrief(r.body) && ['review', 'done'].includes(t.status)) report.append(button('帶去會議室', 'button', () => bringToMeeting(toMeeting(r.body, last.text))), el('p', 'hint', '會先放進會議室的輸入框。你看過、刪掉不想讓別人知道的，再自己送出。'));
     if (show && t.status !== 'done') report.append(link(show[1], '先看改好的樣子', 'button'), el('p', 'hint', '預覽只有家裡這台電腦打得開。'));
@@ -272,12 +275,34 @@ async function openTask(t, fresh = false) {
       const ok = [...$('dialogBody').querySelectorAll('.writer button')].find((b) => b.textContent === '可以，這件完成');
       if (ok && openedTask === t) ok.textContent = then[1] === '存' ? '可以，存好並完成' : '可以，上線並完成';
     }
+    // 送審和照審查修改：沒寫字也可以按，寫了就一起帶過去
+    const row = openedTask === t && $('dialogBody').querySelector('.writer .row'), area = row && row.parentElement.querySelector('textarea');
+    if (row && t.status === 'review' && changed && isAuto(t.repo, t.agent) && CODE_NAMES[t.agent]) {
+      const other = CODE_NAMES[otherCoder(t.agent)], result = checked && parseReview(checked.text).mark, fix = result === REVIEW.bad;
+      const extra = (text, cls, mark) => row.prepend(button(text, cls, async (e) => {
+        if (demo) return;
+        const words = area.value.trim(), note = row.parentElement.querySelector('.note');
+        for (const b of row.children) b.disabled = true;
+        note.className = 'note'; note.textContent = '送出中…';
+        try { note.textContent = await send(`${mark}${words ? `\n${words}` : ''}`, false); note.classList.add('ok'); drafts.delete(t.id); area.value = ''; refresh(); } catch (err) { console.error(err); note.textContent = `沒有送出：${err.message}`; note.classList.add('bad'); for (const b of row.children) b.disabled = false; }
+      }));
+      if (!checked || result === REVIEW.none) extra(`請 ${other} 審查`, '', REVIEW.now(otherCoder(t.agent)));
+      if (fix) { extra(`請 ${agent.name} 照審查修改`, 'button', REVIEW.fix); row.querySelector('.button:not(:first-child)')?.classList.remove('button'); area.placeholder = '可以補充，例如：第 2 點不用改（可以不寫）'; }
+    }
     if (last && (rest.length || r.body.trim())) {
       const old = el('details');
       old.append(el('summary', '', '之前的內容'), ...(r.body.trim() ? [rich(r.body)] : []), ...rest.map(entry));
       report.append(old);
     }
   } catch (e) { console.error(e); report.replaceChildren(el('p', 'bad', `讀不到內容：${e.message}`)); }
+}
+
+// 審查結果：先講結論，技術說明收起來
+function reviewCard(c) {
+  const { mark, text, tech } = parseReview(c.text), box = el('div', `sent check${mark === REVIEW.ok ? '' : ' late'}`);
+  box.append(el('strong', '', `${c.who} 審查：${mark === REVIEW.ok ? '沒問題' : mark === REVIEW.none ? '沒有審查' : '有地方要修改'}`), el('p', 'hint', when(c.at)), rich(text));
+  if (tech) { const d = el('details'); d.append(el('summary', '', '技術說明（給寫程式的 AI 看的）'), rich(tech)); box.append(d); }
+  return box;
 }
 
 // 剛派工：清楚說明有沒有送到，太久沒開工就提醒
@@ -299,6 +324,22 @@ function projectPick(first) {
   return { pick, chosen: () => list.find((r) => r.full === pick.value) || null };
 }
 
+// 一排按鈕選一個。options：[[值, 文字]]
+function choices(label, options, value, changed = () => {}) {
+  const box = el('div', 'picks');
+  box.setAttribute('role', 'group');
+  box.setAttribute('aria-label', label);
+  const o = { box, value, set(list) { box.replaceChildren(...list.map(([id, name]) => { const b = button(name, 'pick', () => { o.value = id; mark(); changed(); }); b.dataset.id = id; return b; })); mark(); }, lock() { for (const b of box.children) b.disabled = true; } };
+  const mark = () => { for (const b of box.children) b.setAttribute('aria-pressed', String(b.dataset.id === o.value)); };
+  o.set(options);
+  return o;
+}
+// 做完請誰審查：只能請另一位，自己查自己不準
+function reviewChoice(maker) {
+  const list = (id) => [['', '不用審查'], ['yes', `請 ${CODE_NAMES[otherCoder(id)]} 審查`]], c = choices('做完請誰審查', list(maker), '');
+  return { ...c, get value() { return c.value; }, by: (id) => c.set(list(id)), mark: (id) => (c.value ? `\n\n${REVIEW.after(otherCoder(id))}` : '') };
+}
+
 // 分工單：每件工作選由誰做，也可以先改內容，再一起派出去
 function planCard(t, plan, after, before = []) {
   const maybe = plan.tasks.filter((x) => x.maybe).length, box = el('div', 'plan'), repo = data.repos?.find((r) => r.name === plan.repo), rows = [], lines = [], note = el('p', 'note');
@@ -318,18 +359,15 @@ function planCard(t, plan, after, before = []) {
     box.append(part);
   }
   for (const [i, job] of plan.tasks.entries()) {
-    const no = before.length + i + 1, part = el('div', 'job'), picks = el('div', 'picks'), text = el('textarea'), more = el('details'), row = { job, text, who: job.maybe ? '' : job.who, buttons: [] };
-    const show = () => { for (const [id, b] of row.buttons) b.setAttribute('aria-pressed', String(id === row.who)); count(); };
-    picks.setAttribute('role', 'group');
-    picks.setAttribute('aria-label', `第 ${no} 件由誰做`);
-    row.buttons = [['claude-code', 'Claude Code 做'], ['codex', 'Codex 做'], ['', job.maybe ? '先不做' : '這件不做']].map(([id, name]) => [id, button(`${name}${id && id === job.who ? '（建議）' : ''}`, 'pick', () => { row.who = id; show(); })]);
-    picks.append(...row.buttons.map(([, b]) => b));
+    const no = before.length + i + 1, part = el('div', 'job'), text = el('textarea'), more = el('details'), check = reviewChoice(job.who), ask2 = el('p', 'ask', '做完要請另一位審查嗎？');
+    const show = () => { ask2.hidden = check.box.hidden = !who.value; if (who.value) check.by(who.value); count(); };
+    const who = choices(`第 ${no} 件由誰做`, [['claude-code', 'Claude Code 做'], ['codex', 'Codex 做'], ['', job.maybe ? '先不做' : '這件不做']].map(([id, name]) => [id, `${name}${id && id === job.who ? '（建議）' : ''}`]), job.maybe ? '' : job.who, () => show());
     text.rows = 8;
     text.value = taskText('', job.detail, job.done);
     text.setAttribute('aria-label', `第 ${no} 件的內容`);
     more.append(el('summary', '', '看詳細內容，也可以修改'), text);
-    part.append(el('b', '', `第 ${no} 件：${job.title}`), el('p', 'ask', job.maybe ? '這件還沒派。要做的話，按一下由誰做：' : '由誰做？可以改選：'), picks, el('p', 'hint', `建議原因：${job.why}`), more);
-    rows.push({ ...row, get who() { return row.who; }, show });
+    part.append(el('b', '', `第 ${no} 件：${job.title}`), el('p', 'ask', job.maybe ? '這件還沒派。要做的話，按一下由誰做：' : '由誰做？可以改選：'), who.box, el('p', 'hint', `建議原因：${job.why}`), ask2, check.box, more);
+    rows.push({ job, text, check, lock() { who.lock(); check.lock(); text.disabled = true; }, get who() { return who.value; }, show });
     box.append(part);
   }
   const why = plan.note ? [section('為什麼這樣列、還有什麼沒列', rich(plan.note)), el('p', 'hint', '想加別的工作：到最下面的「會後派工」寫下來，再按「列出分工單」。這次沒選的，之後也能再列。')] : [];
@@ -345,13 +383,12 @@ function planCard(t, plan, after, before = []) {
     try {
       for (const r of picked) {
         const agent = AGENTS.find((a) => a.id === r.who);
-        const x = await assign(repo.full, agent.name, `${r.job.title}\n\n${r.text.value.trim()}`, getToken());
+        const x = await assign(repo.full, agent.name, `${r.job.title}\n\n${r.text.value.trim()}${r.check.mark(r.who)}`, getToken());
         x.isPrivate = repo.isPrivate;
         data.tasks.push(x);
         sent.set(x.repo, Date.now());
         r.sent = true; // 派出去的不會重複派
-        r.text.disabled = true;
-        for (const [, b] of r.buttons) b.disabled = true;
+        r.lock();
         lines.push(`- [${r.job.title}](${x.url}) → ${agent.name}`);
       }
     } catch (e) { console.error(e); wrong = e; }
@@ -469,7 +506,7 @@ function openRoom(t) {
 
 // 交代新工作。做專案的兩位要選專案，其他人記在放白板的私人儲存庫
 function newWork(a) {
-  const coder = CODERS.includes(a.id), nodes = [];
+  const coder = CODERS.includes(a.id), nodes = [], check = coder && reviewChoice(a.id);
   let pick = null;
   if (coder) {
     const p = projectPick('選擇專案…');
@@ -478,13 +515,13 @@ function newWork(a) {
     pick.addEventListener('change', () => { const r = p.chosen();
       warn.textContent = !r ? '' : `送出後會自動開工。${r.isPrivate === false ? '這個專案是公開的，你寫的內容別人也看得到。' : ''}`;
     });
-    nodes.push(pick, warn);
+    nodes.push(pick, warn, el('p', 'ask', '做完要請另一位審查嗎？'), check.box);
   }
   if (a.id === 'gemini') nodes.push(el('p', 'hint', '內容會送到 Google，不要寫公司資料、個人資料或密碼。'));
   nodes.push(writer(`new/${a.id}`, `要請 ${a.name} 做什麼？`, [{ text: '送出', cls: 'button', run: async (w) => {
     if (coder && !pick.value) throw new Error('請先選專案');
     const full = coder ? pick.value : boardRepo(data.board);
-    const t = await assign(full, a.name, w, getToken());
+    const t = await assign(full, a.name, w + (coder ? check.mark(a.id) : ''), getToken());
     t.isPrivate = data.repos.find((r) => r.full === full)?.isPrivate !== false;
     sent.set(t.repo, Date.now());
     if (isAuto(t.repo, a.id)) { data.tasks.push(t); drafts.delete(`new/${a.id}`); openTask(t, true); return ''; }
