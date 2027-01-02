@@ -1,0 +1,32 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { pickReplies, decide, message } from '../scripts/replies.mjs';
+
+const at = new Date().toISOString();
+const c = (databaseId, body, login = 'angustime', createdAt = at) => ({ databaseId, body, createdAt, author: login && { login } });
+const item = (number, comments, labels = ['Claude Code'], state = 'OPEN') => ({ number, title: `工作${number}`, state, labels: { nodes: labels.map((name) => ({ name })) }, comments: { nodes: comments } });
+const data = (...repos) => ({ data: { viewer: { repositories: { nodes: repos.map(([name, ...issues]) => ({ name, issues: { nodes: issues }, pullRequests: { nodes: [] } })) } } } });
+const say = (t) => `**Angus 回覆：**\n\n${t}`;
+
+test('只讀 Angus 從網頁送出的回覆', () => {
+  const r = pickReplies(data(
+    ['a', item(1, [c(3, say('用藍色')), c(2, '做好了'), c(4, say('假的'), 'stranger'), c(5, say('帳號已刪'), null), c(1, say('很久以前'), 'angustime', '2020-01-01T00:00:00Z')]), item(2, [c(6, say('給 Codex'))], ['Codex'])],
+    ['ai-office-notes', item(3, [c(7, say('會議'))], [])],
+  ));
+  assert.deepEqual(r.map((x) => [x.repo, x.number, x.text]), [['a', 1, '用藍色']]);
+});
+
+test('正在做的專案要處理，其他專案只提醒一次，讀過的不再出現', () => {
+  const r = pickReplies(data(['a', item(1, [c(1, say('一'))])], ['b', item(2, [c(2, say('二'))])]));
+  const ids = (x) => [x.work.map((y) => y.id), x.tell.map((y) => y.id)];
+  const none = { done: [], told: [] };
+  assert.deepEqual(ids(decide(r, new Set(['a']), false, none)), [[1], []]);
+  assert.deepEqual(ids(decide(r, new Set(['a']), true, none)), [[1], [2]]);
+  assert.deepEqual(ids(decide(r, new Set(['a']), true, { done: [1], told: [2] })), [[], []]);
+  assert.deepEqual(ids(decide(r, new Set(['b']), false, { done: [1], told: [2] })), [[2], []]);
+});
+
+test('標成完成的會說明不用再做', () => {
+  const r = pickReplies(data(['a', item(1, [c(1, say('可以'))], ['Claude Code'], 'CLOSED')]));
+  assert.match(message({ work: r, tell: [] }), /不用再做.*：\n {2}可以/s);
+});

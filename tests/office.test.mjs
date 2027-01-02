@@ -182,9 +182,9 @@ test('交代新工作：開在白板所在的儲存庫並標上名字', async (c
 
 test('打開 App：電腦先桌面版，手機先手機版，最後網頁版', () => {
   const [first, ...rest] = appChoices('desktop', 'claude-code');
-  assert.deepEqual(first.ways.map((w) => w.href), ['claude://code/new', 'https://claude.ai/code']);
+  assert.deepEqual(first.ways.map((w) => [w.text, w.href || w.scan]), [['桌面版', 'claude://code/new'], ['手機版', 'https://claude.ai/code'], ['網頁版', 'https://claude.ai/code']]);
   assert.deepEqual(rest.map((a) => a.id), ['chatgpt', 'gemini']);
-  assert.equal(appChoices('desktop', 'gemini')[0].ways[0].text, '網頁版');
+  assert.equal(appChoices('desktop', 'gemini')[0].ways[0].text, '手機版');
   assert.equal(appChoices('desktop', 'claude', 'https://claude.ai/chat/ab-1')[0].ways[0].href, 'claude://claude.ai/chat/ab-1');
   const phone = appChoices(deviceOf('Mozilla/5.0 (Linux; Android 16; Pixel 6)'), 'chatgpt')[0];
   assert.deepEqual(phone.ways.map((w) => w.text), ['手機版', '網頁版']);

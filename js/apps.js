@@ -1,4 +1,5 @@
 // 打開 AI App 的連結。電腦優先桌面版，手機優先手機 App，最後才是網頁版。
+// 在電腦上選手機版會顯示 QR code，用手機掃了打開 App。
 // 桌面版連結是官方提供的寫法（claude://、codex://）；Gemini 桌面版沒有提供。
 const APPS = [
   { id: 'claude', name: 'Claude', host: 'claude.ai', web: 'https://claude.ai/new', desktop: 'claude://claude.ai/new', android: 'com.anthropic.claude' },
@@ -21,6 +22,7 @@ export function appChoices(device, agent = null, chat = null) {
       const chatId = talk && /^\/chat\/[\w-]+$/.exec(new URL(talk).pathname);
       ways.push({ text: '桌面版', href: a.id === 'claude' && chatId ? `claude://claude.ai${chatId[0]}` : (mine && codeDesktop) || a.desktop });
     }
+    if (device === 'desktop') ways.push({ text: '手機版', scan: web.length <= 78 ? web : a.web });
     if (device === 'android') ways.push({ text: '手機版', href: `intent://${web.slice(8)}#Intent;scheme=https;package=${a.android};S.browser_fallback_url=${encodeURIComponent(web)};end` });
     ways.push({ text: device === 'ios' ? '手機版或網頁版' : '網頁版', href: web, web: true });
     return { id: a.id, name: a.name, mine, ways, note: device === 'desktop' && !a.desktop ? `${a.name} 桌面版不能從網頁打開，請從 Windows 開始功能表開啟。` : '' };

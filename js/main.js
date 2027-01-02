@@ -1,5 +1,6 @@
 import { AGENTS, STATUS, NEEDS_ANGUS, officePeople, projectName, sortTasks, linkAfter } from './status.js';
 import { getToken, setToken, clearToken, loadOffice, demoOffice, loadReport, reply, addToBoard, saveBoard, assign } from './github.js';
+import { qr } from './qr.js';
 import { appChoices, deviceOf } from './apps.js';
 import { createScene } from './scene.js';
 import { checkUpdate } from './update.js';
@@ -106,12 +107,27 @@ function rich(text) {
   return box;
 }
 
+// 電腦上的手機版：用手機相機掃 QR code
+function scanCode(url, name) {
+  document.querySelector('.scan')?.remove();
+  const box = el('div', 'scan'), cells = qr(url), n = cells.length + 8, c = el('canvas');
+  c.width = c.height = n * 6;
+  c.setAttribute('role', 'img');
+  c.setAttribute('aria-label', `打開 ${name} 的 QR code`);
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#000';
+  cells.forEach((row, y) => row.forEach((on, x) => { if (on) g.fillRect((x + 4) * 6, (y + 4) * 6, 6, 6); }));
+  box.append(c, el('p', 'hint', `用手機相機掃一下，就會打開手機上的 ${name}。`));
+  return box;
+}
+
 // 打開 AI App：先點名字，再選桌面版、手機版或網頁版
 function apps(agent, chat) {
   const row = el('div', 'row'), ways = el('div', 'ways');
   const pick = (a, b) => {
     for (const x of row.children) x.setAttribute('aria-expanded', String(x === b));
-    ways.replaceChildren(...a.ways.map((w, i) => { const n = el('a', i ? 'button plain' : 'button', w.text); n.href = w.href; if (w.web) { n.target = '_blank'; n.rel = 'noopener noreferrer'; } return n; }), el('p', 'hint', a.note || (a.ways[0].web ? '' : '按了沒反應，代表這台裝置沒裝，請改用網頁版。')));
+    ways.replaceChildren(...a.ways.map((w, i) => { const cls = i ? 'button plain' : 'button'; if (w.scan) return button(w.text, cls, () => ways.append(scanCode(w.scan, a.name))); const n = el('a', cls, w.text); n.href = w.href; if (w.web) { n.target = '_blank'; n.rel = 'noopener noreferrer'; } return n; }), el('p', 'hint', a.note || (!a.ways[0].href || a.ways[0].web ? '' : '按了沒反應，代表這台裝置沒裝，請改用網頁版。')));
   };
   for (const a of appChoices(deviceOf(navigator.userAgent), agent, chat)) {
     const b = button(a.name, '', () => pick(a, b));
@@ -167,7 +183,9 @@ async function openTask(t) {
     const text = words || '看過了，可以。';
     await reply(t, text, getToken(), close);
     if (close) return '已送出，這件標成完成。';
+    const auto = t.agent === 'claude-code';
     const copied = await copy(`【${project}】${t.title}\nAngus 的回覆：${text}\n工作單：${t.url}`);
+    if (auto) return '已送出。下次你在家裡電腦的 Claude Code 對這個專案說話（例如「繼續」），它會自己讀到。';
     return `已存進工作單。AI 不會自己收到，請打開 App ${copied ? '貼上（已經幫你複製好了）' : '告訴它「看工作單的回覆」'}。`;
   };
   const actions = [{ text: '送出回覆', cls: 'button', run: (w) => send(w, false) }];

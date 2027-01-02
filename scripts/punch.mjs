@@ -26,7 +26,7 @@ export function candidates(input) {
   return [...new Set([input.cwd, ...named].filter(Boolean))];
 }
 
-function findRepo(dir, checkRecent) {
+export function findRepo(dir, checkRecent) {
   try {
     while (!existsSync(dir) && dirname(dir) !== dir) dir = dirname(dir);
     const git = (...a) => run('git', ['-C', dir, ...a]);
