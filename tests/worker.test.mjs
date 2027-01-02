@@ -133,3 +133,10 @@ test('分工單：最多兩件，存進工作單再讀回來一樣', () => {
   assert.ok(back.text.includes('改標題') && !back.text.includes('分工 {'));
   assert.throws(() => parsePlan('沒有格式'));
 });
+
+test('結束的會議重新打開列分工單：不會重跑討論', () => {
+  const words = ['會議結束，謝謝大家。', `${projectMark('a')}${PLAN.mark}\n我的決定：也要加`];
+  assert.deepEqual(plan(words.join('\n'), 3, projectOf(words[1])), [{ no: 4, agent: 'claude' }]);
+  assert.equal(nextUp(words.map((text) => ({ who: 'Angus', text }))).no, 4);
+  assert.equal(nextUp([{ who: 'Angus', text: '問題' }, { who: 'Claude', no: 0, text: 'x' }, ...words.map((text) => ({ who: 'Angus', text }))]).no, 4);
+});

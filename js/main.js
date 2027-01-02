@@ -356,7 +356,7 @@ function planCard(t, plan, after) {
 }
 
 // 會議室：像聊天室。規則在 rules.js，順序由派工程式控制
-function openRoom(t) {
+function openRoom(t, asked = false) {
   const chat = el('div', 'chat'), state = el('p', 'hint'), done = t.status === 'done';
   state.setAttribute('role', 'status');
   const nodes = [chat, state];
@@ -366,6 +366,8 @@ function openRoom(t) {
       ...[['再討論三輪', 'button', `${FULL}\n`], ['只問一句', '', '']].map(([text, cls, mark]) => ({ text, cls, run: async (w) => { await reply(t, mark + w, getToken()); sent.set(t.repo, Date.now()); wait = true; await draw(); return ''; } })),
       { text: '結束會議', empty: true, run: async (w) => { await reply(t, w || '會議結束，謝謝大家。', getToken(), true); sent.set(t.repo, Date.now()); t.status = 'done'; await draw(); nodes[2].hidden = true; return ''; } },
     ]), el('p', 'hint', '「再討論三輪」約 3 到 4 分鐘；「只問一句」每人回答一次，寫 @ChatGPT、@Claude 或 @Gemini 就只問那一位。討論中送出的話，會排在後面處理。'));
+  }
+  {
     const { pick, chosen } = projectPick('選擇專案…'), tip = el('p', 'note'), want = el('textarea'), key = `plan/${t.id}`;
     tip.setAttribute('role', 'status');
     want.rows = 3;
@@ -377,10 +379,10 @@ function openRoom(t) {
       if (demo) return;
       if (!chosen()) { tip.textContent = '請先選專案。'; tip.className = 'note bad'; return; }
       ask.disabled = true;
-      try { await reply(t, `${projectMark(chosen().name)}${PLAN.mark}\n${want.value.trim() ? `我的決定：${want.value.trim()}\n\n請照我的決定和目前的討論列出分工單。` : '請照目前的討論列出分工單。'}`, getToken()); drafts.delete(key); want.value = ''; sent.set(t.repo, Date.now()); wait = true; tip.textContent = ''; await draw(); } catch (e) { tip.textContent = `沒有送出：${e.message}`; tip.className = 'note bad'; } finally { ask.disabled = false; }
+      try { await reply(t, `${projectMark(chosen().name)}${PLAN.mark}\n${want.value.trim() ? `我的決定：${want.value.trim()}\n\n請照我的決定和目前的討論列出分工單。` : '請照目前的討論列出分工單。'}`, getToken(), false, t.status === 'done'); drafts.delete(key); want.value = ''; sent.set(t.repo, Date.now()); tip.textContent = ''; if (t.status === 'done') { t.status = 'meeting'; show(); openRoom(t, true); return; } wait = true; await draw(); } catch (e) { tip.textContent = `沒有送出：${e.message}`; tip.className = 'note bad'; } finally { ask.disabled = false; }
     });
     setProject = (name) => { const r = data.repos?.find((x) => x.name === name); if (r && !pick.value) pick.value = r.full; }; // 帶入上次選的專案
-    nodes.push(section('會後派工', el('p', 'hint', '把討論結果交給 Claude Code 或 Codex 做。會先列出分工單，一次最多兩件，由誰做給你選。大家請你決定的事，寫在這裡就會一起列進去。'), pick, want, ask, tip));
+    nodes.push(section('會後派工', el('p', 'hint', '把討論結果交給 Claude Code 或 Codex 做。會先列出分工單，一次最多兩件，由誰做給你選。大家請你決定的事，寫在這裡就會一起列進去。會議結束後也可以列，會重新打開這場會議。'), pick, want, ask, tip));
   }
   const more = el('p', 'links');
   if (t.record) more.append(link(t.record, '會議紀錄'));
@@ -390,7 +392,7 @@ function openRoom(t) {
   openedTask = t;
   if (demo) { chat.append('這裡會顯示大家的討論。'); return; }
   chat.append(el('p', 'hint', '讀取中…'));
-  let count = -1, seen = '', busy = false, wait = false;
+  let count = -1, seen = '', busy = false, wait = asked;
   const cards = new Map(); // 分工單只畫一次，選到一半不會被更新洗掉
   const statusOf = (url) => data.tasks.find((x) => x.url === url);
   const bubble = ({ who, text, at, full, no, project }, i, list) => {

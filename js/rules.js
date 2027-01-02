@@ -85,7 +85,11 @@ export function nextUp(talk) {
   let left = [], words = [], count = 0, project = null;
   const begin = () => { left = plan(words.join('\n'), count, project); words = []; };
   for (const x of talk) {
-    if (x.who === 'Angus') { words.push(x.text); count++; project = projectOf(x.text) || project; continue; }
+    if (x.who === 'Angus') {
+      if (x.text.includes(PLAN.mark)) { left = []; words = []; } // 要列分工單時，前面沒講完的不用等
+      words.push(x.text); count++; project = projectOf(x.text) || project;
+      continue;
+    }
     if (!Object.values(MEMBERS).includes(x.who)) continue;
     if (!left.length && words.length) begin();
     left = left.filter((s) => !(s.no === x.no && MEMBERS[s.agent] === x.who));
