@@ -1,7 +1,7 @@
 import { AGENTS, CODERS, STATUS, NEEDS_ANGUS, officePeople, projectName, sortTasks, linkAfter } from './status.js';
 import { getToken, setToken, clearToken, loadOffice, demoOffice, loadReport, reply, addToBoard, saveBoard, assign, boardRepo } from './github.js';
 import { qr } from './qr.js';
-import { AUTO, PREVIEW_PORT, isAuto } from './auto.js';
+import { PREVIEW_PORT, isAuto } from './auto.js';
 import { appChoices, deviceOf } from './apps.js';
 import { createScene } from './scene.js';
 import { checkUpdate } from './update.js';
@@ -13,7 +13,8 @@ const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls)
 const link = (href, text, cls) => { const a = el('a', cls, text); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
 
 let data = null, people = [], scene = null, demo = false, loading = false, lastOk = 0, generation = 0;
-let sentAt = 0, openedTask = null; // 剛送出的時間、視窗裡正在看的工作
+const sent = new Map(); // 專案 → 剛送出的時間
+let openedTask = null; // 視窗裡正在看的工作
 
 function taskItem(t) {
   const li = el('li', `task s-${t.status}`);
@@ -86,11 +87,13 @@ async function refresh() {
 // 有人自動開工時，每 15 秒只重讀那幾個專案，不用等 2 分鐘
 async function quick() {
   if (loading || demo || !data?.repos || document.hidden) return;
-  if (Date.now() - sentAt > 5 * 60e3 && !data.tasks.some((t) => t.status === 'working' && isAuto(t.repo, t.agent))) return;
+  const only = new Set(data.tasks.filter((t) => t.status === 'working' && isAuto(t.repo, t.agent)).map((t) => t.repo));
+  for (const [repo, at] of sent) if (Date.now() - at < 5 * 60e3) only.add(repo);
+  if (!only.size) return;
   const mine = generation;
   loading = true;
   try {
-    const next = await loadOffice(getToken(), data, Object.keys(AUTO));
+    const next = await loadOffice(getToken(), data, [...only]);
     if (mine === generation) { data = next; show(); }
   } catch (e) { console.error(e); } finally { loading = false; if (mine !== generation) refresh(); }
 }
@@ -220,12 +223,12 @@ const when = (at) => new Date(at).toLocaleString('zh-TW', { month: 'numeric', da
 async function openTask(t) {
   const agent = AGENTS.find((a) => a.id === t.agent), project = projectName(t.repo, data.names);
   const report = el('div', '', '讀取中…');
-  let preview = null;
+  let changed = false;
   const send = async (words, close) => {
     const text = words || '看過了，可以。';
     await reply(t, text, getToken(), close);
-    sentAt = Date.now();
-    if (close) return preview ? '已送出。電腦會測試、上線並備份，這件標成完成。' : '已送出，這件標成完成。';
+    sent.set(t.repo, Date.now());
+    if (close) return changed ? '已送出。家裡電腦會再測試一次，處理完會在這裡留言。' : '已送出，這件標成完成。';
     if (isAuto(t.repo, t.agent)) return `已送出。家裡電腦開著的話，${agent.name} 大約半分鐘內會接著做，做完會舉手。`;
     const auto = t.agent === 'claude-code';
     const copied = await copy(`【${project}】${t.title}\nAngus 的回覆：${text}\n工作單：${t.url}`);
@@ -250,17 +253,15 @@ async function openTask(t) {
     const last = r.comments.findLast((c) => !c.mine);
     const entry = (c) => { const d = el('div', c.mine ? 'entry mine' : 'entry'); d.append(el('p', 'hint', `${c.mine ? '你的回覆' : '回報'}・${when(c.at)}`), rich(c.text)); return d; };
     const rest = r.comments.filter((c) => c !== last);
-    const show = last && new RegExp(`^預覽：(http://localhost:${PREVIEW_PORT}/\\d+/)$`, 'm').exec(last.text);
-    if (show && isAuto(t.repo, t.agent)) {
-      last.text = last.text.replace(show[0], '');
-      if (t.status !== 'done') preview = show[1];
-    }
+    const show = last && new RegExp(`^預覽：(http://[a-z0-9_.-]+\\.localhost:${PREVIEW_PORT}/)$`, 'm').exec(last.text), then = last && /^- 按「可以」後：(.)/m.exec(last.text);
+    if (show) last.text = last.text.replace(show[0], '');
+    changed = !!then && t.status !== 'done';
     report.replaceChildren(last ? entry(last) : r.body.trim() ? rich(r.body) : el('p', 'empty', '還沒有回報內容。'));
     if (t.status === 'working') report.prepend(el('p', 'hint', '正在做你交代的事，做完會舉手，這裡會自動更新。'));
-    if (preview) {
-      report.append(link(preview, '先看改好的樣子', 'button'), el('p', 'hint', '還沒有上線。預覽是示範資料，只有家裡這台電腦打得開。'));
+    if (show && t.status !== 'done') report.append(link(show[1], '先看改好的樣子', 'button'), el('p', 'hint', '預覽只有家裡這台電腦打得開。'));
+    if (changed) {
       const ok = [...$('dialogBody').querySelectorAll('.writer button')].find((b) => b.textContent === '可以，這件完成');
-      if (ok && openedTask === t) ok.textContent = '可以，上線並完成';
+      if (ok && openedTask === t) ok.textContent = then[1] === '存' ? '可以，存好並完成' : '可以，上線並完成';
     }
     if (last && (rest.length || r.body.trim())) {
       const old = el('details');
@@ -283,7 +284,7 @@ function newWork(a) {
     for (const r of list) pick.append(new Option(r.label, r.full));
     const warn = el('p', 'hint');
     pick.addEventListener('change', () => { const r = list.find((x) => x.full === pick.value);
-      warn.textContent = !r ? '' : `${isAuto(r.name, a.id) ? '送出後會自動開工。' : '這個專案還不能自動開工，要到 App 說一聲。'}${r.isPrivate === false ? '這個專案是公開的，你寫的內容別人也看得到。' : ''}`;
+      warn.textContent = !r ? '' : `送出後會自動開工。${r.isPrivate === false ? '這個專案是公開的，你寫的內容別人也看得到。' : ''}`;
     });
     nodes.push(pick, warn);
   }
@@ -291,7 +292,7 @@ function newWork(a) {
     if (coder && !pick.value) throw new Error('請先選專案');
     const full = coder ? pick.value : boardRepo(data.board);
     await assign(full, a.name, w, getToken());
-    sentAt = Date.now();
+    sent.set(full.split('/')[1], Date.now());
     if (isAuto(full.split('/')[1], a.id)) return `已送出。家裡電腦開著的話，${a.name} 大約半分鐘內會開始做，做完會舉手。`;
     if (a.id === 'claude-code') return '已送出。下次你在家裡電腦對 Claude Code 說話時，它會讀到。';
     return `已記成工作單。${a.name} 不會自己開始，請打開 App ${await copy(w) ? '貼上（已經幫你複製好了）' : '告訴它內容'}。`;

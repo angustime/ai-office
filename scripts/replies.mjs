@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { findRepo } from './punch.mjs';
-import { AUTO } from '../js/auto.js';
 
 const OWNER = 'angustime', MINE = '**Angus 回覆：**', NEW = '**Angus 交代：**', SKIP = new Set(['ai-office-notes']), DAYS = 7;
 const OTHERS = ['Codex', 'ChatGPT', 'Gemini']; // 這些工作單的回覆不是給 Claude Code 的
@@ -35,8 +34,8 @@ export function pickReplies(data, now = Date.now()) {
 
 // mine：這個對話正在做的專案。其他專案只在沒有指定專案的資料夾提一次，之後打開該專案時仍會讀到
 // auto：派工程式正在執行，它負責的專案就不用在對話裡重複處理
-export function decide(all, mine, atRoot, seen, auto = false) {
-  const replies = auto ? all.filter((r) => !AUTO[r.repo]) : all;
+export function decide(all, mine, atRoot, seen, auto = []) {
+  const replies = all.filter((r) => !auto.includes(r.repo));
   const work = replies.filter((r) => mine.has(r.repo) && !seen.done.includes(r.id));
   const tell = atRoot ? replies.filter((r) => !mine.has(r.repo) && !seen.done.includes(r.id) && !seen.told.includes(r.id)) : [];
   return { work, tell };
@@ -61,8 +60,9 @@ function main() {
     const mine = new Set([here, ...Object.keys(session.issue || {})].filter(Boolean));
     const data = JSON.parse(execFileSync('gh', ['api', 'graphql', '-f', `query=${QUERY}`], { encoding: 'utf8', timeout: 8000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));
     const seen = read(file, { done: [], told: [] });
-    const alive = read(join(homedir(), 'AI_Projects_Tools', 'office', 'state.json'), {}).alive || 0;
-    const result = decide(pickReplies(data), mine, !here, seen, Date.now() - alive < 3 * 60e3);
+    const office = (f) => read(join(homedir(), 'AI_Projects_Tools', 'office', f), {});
+    const auto = Date.now() - (office('state.json').alive || 0) < 3 * 60e3 ? Object.keys(office('projects.json')) : [];
+    const result = decide(pickReplies(data), mine, !here, seen, auto);
     if (!result.work.length && !result.tell.length) return;
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: message(result) } }));
     const keep = (old, add) => [...old, ...add.map((r) => r.id)].slice(-500);

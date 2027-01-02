@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { newWords, parseReport, agentOf, firstPrompt, PROTECTED } from '../scripts/worker.mjs';
+import { newWords, newFails, parseReport, agentOf, firstPrompt, PROTECTED } from '../scripts/worker.mjs';
 import { isAuto } from '../js/auto.js';
 
 const old = '2027-01-02T00:00:00Z', now = Date.parse('2027-01-02T01:00:00Z');
@@ -32,15 +32,24 @@ test('回報分得出做完和要問問題，記號不會留在內容裡', () =>
 test('誰在哪個專案可以自動開工', () => {
   assert.equal(agentOf(['工作中', 'Claude Code']), 'claude-code');
   assert.ok(isAuto('ai-office', 'codex') && isAuto('ai-office-notes', 'chatgpt'));
-  assert.ok(!isAuto('ai-office-notes', 'gemini') && !isAuto('nihongo_daily', 'claude-code') && !isAuto('ai-office', null));
+  assert.ok(isAuto('b', 'claude-code') && !isAuto('b', 'chatgpt') && !isAuto('ai-office-notes', 'codex'));
+  assert.ok(!isAuto('ai-office-notes', 'gemini') && !isAuto('ai-office', null));
 });
 
 test('派工程式和規則檔不能自動上線，一般檔案可以', () => {
-  for (const f of ['scripts/worker.mjs', 'CLAUDE.md', '.github/workflows/a.yml', 'js/auto.js']) assert.ok(PROTECTED.test(f), f);
-  for (const f of ['js/main.js', 'README.md', 'docs/CLAUDE.md']) assert.ok(!PROTECTED.test(f), f);
+  for (const f of ['scripts/worker.mjs', 'CLAUDE.md', '.github/workflows/a.yml', 'js/auto.js', 'tools/backup.ps1', 'functions/_middleware.js', 'functions/api/auth/[action].js', 'package-lock.json', 'firestore.rules']) assert.ok(PROTECTED.test(f), f);
+  for (const f of ['js/main.js', 'README.md', 'docs/CLAUDE.md', 'scripts/test-rules.mjs', 'functions/api/open.js', 'src/a.ts']) assert.ok(!PROTECTED.test(f), f);
 });
 
 test('第一次的說明包含工作內容和之前的紀錄', () => {
   const p = firstPrompt({ agent: 'chatgpt', mode: 'research', repo: 'x', title: '標題', body: '', history: ['之前'], words: '查天氣' });
   for (const s of ['ChatGPT', '標題', '之前', '查天氣', '附來源']) assert.ok(p.includes(s), s);
+});
+
+test('本來就會失敗的測試不算，有新的失敗才擋', () => {
+  const out = (...n) => `✔ 好的 (1ms)\n${n.map((x) => `✖ ${x} (2.5ms)`).join('\n')}\nℹ fail ${n.length}\n✖ failing tests:\n`;
+  assert.equal(newFails(out('缺檔案'), ['缺檔案']), '');
+  assert.match(newFails(out('缺檔案', '新壞掉'), ['缺檔案']), /新壞掉/);
+  assert.match(newFails(out('新壞掉')), /新壞掉/);
+  assert.equal(newFails('', ['缺檔案']), '測試沒有通過'); // 整個跑不起來也要擋
 });
