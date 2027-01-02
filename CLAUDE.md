@@ -96,6 +96,7 @@ G 槽連不上不用停。不做 G 槽備份，改在 WORKLOG.md 最上方加「
 - `js/walk.js`：走路和避障。障礙物在 `js/map.js` 的 OBSTACLES，移動桌子或白板時要一起改
 - `js/doors.js`：會議室、主管室、洗手間會開的門
 - `js/diary.js`：工作日誌翻日期和搜尋
+- `js/brief.js`：「寫專案簡報」按鈕交代給寫程式的 AI 的內容
 - `js/rules.js`：會議議事規則和發言順序（改了網頁要推上去，派工程式會自己換新）
 - `scripts/worker.mjs`：自動開工的派工程式，由 Windows 排程在背後執行；安裝和移除用 `scripts/install-worker.ps1`。搬移或改名後要重新安裝
 - `js/qr.js`：在電腦上選手機版時的 QR code

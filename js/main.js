@@ -2,6 +2,7 @@ import { AGENTS, CODERS, STATUS, NEEDS_ANGUS, officePeople, projectName, sortTas
 import { getToken, setToken, clearToken, loadOffice, demoOffice, loadReport, loadHistory, reply, noteDispatch, addToBoard, saveBoard, assign, boardRepo } from './github.js';
 import { qr } from './qr.js';
 import { PREVIEW_PORT, isAuto } from './auto.js';
+import { briefText, isBrief, toMeeting } from './brief.js';
 import { dayOf, shiftDay, onDay, search } from './diary.js';
 import { AFTER, CONTROL, FULL, MANNERS, MEMBERS, PLAN, ROUNDS, clean, nextUp, projectMark, projectOf, splitRound, stageName, taskText, unpackPlan } from './rules.js';
 import { appChoices, deviceOf } from './apps.js';
@@ -189,8 +190,8 @@ function apps(agent, chat) {
 const drafts = new Map();
 function writer(key, label, actions, value = '') {
   const box = el('div', 'writer'), area = el('textarea'), row = el('div', 'row'), note = el('p', 'note');
-  area.rows = 4;
   area.value = drafts.get(key) ?? value;
+  area.rows = area.value.length > 200 ? 14 : 4;
   area.setAttribute('aria-label', label);
   area.placeholder = label;
   area.addEventListener('input', () => drafts.set(key, area.value));
@@ -265,6 +266,7 @@ async function openTask(t, fresh = false) {
     changed = !!then && t.status !== 'done';
     report.replaceChildren(last ? entry(last) : r.body.trim() ? rich(r.body) : el('p', 'empty', '還沒有回報內容。'));
     if (t.status === 'working') report.prepend(el('p', 'hint', '正在做你交代的事，做完會舉手，這裡會自動更新。'));
+    if (last && isBrief(r.body) && ['review', 'done'].includes(t.status)) report.append(button('帶去會議室', 'button', () => bringToMeeting(toMeeting(r.body, last.text))), el('p', 'hint', '會先放進會議室的輸入框。你看過、刪掉不想讓別人知道的，再自己送出。'));
     if (show && t.status !== 'done') report.append(link(show[1], '先看改好的樣子', 'button'), el('p', 'hint', '預覽只有家裡這台電腦打得開。'));
     if (changed) {
       const ok = [...$('dialogBody').querySelectorAll('.writer button')].find((b) => b.textContent === '可以，這件完成');
@@ -463,7 +465,36 @@ function newWork(a) {
     if (a.id === 'claude-code') return '已送出。下次你在家裡電腦對 Claude Code 說話時，它會讀到。';
     return `已記成工作單。${a.name} 不會自己開始，請打開 App ${await copy(w) ? '貼上（已經幫你複製好了）' : '告訴它內容'}。`;
   } }]));
+  if (coder) nodes.push(button('寫專案簡報，拿去開會討論', '', () => openBrief(a.id)));
   return section('交代新工作', ...nodes);
+}
+
+// 專案簡報：要討論自己的專案時，先請寫程式的 AI 寫一份現況。會議裡的 AI 看不到專案，只看得到 Angus 貼進去的
+function openBrief(by = 'claude-code') {
+  const { pick, chosen } = projectPick('選擇專案…'), who = el('select'), warn = el('p', 'hint');
+  who.setAttribute('aria-label', '由誰寫');
+  who.append(...CODERS.map((id) => new Option(`請 ${AGENTS.find((a) => a.id === id).name} 寫`, id)));
+  who.value = by;
+  pick.addEventListener('change', () => { warn.textContent = chosen()?.isPrivate === false ? '這個專案是公開的，寫好的簡報別人也看得到。' : ''; });
+  openDialog('寫專案簡報', el('p', 'hint', '選專案、寫下想討論的題目就好，要怎麼寫已經幫你交代好了。只會看專案，不會改。寫好會舉手，你看過再帶去會議室。'), pick, who, warn, writer('brief/new', '想和他們討論什麼？例如：首頁太亂，怎麼改比較好找', [{ text: '請他寫簡報', cls: 'button', run: async (w) => {
+    const repo = chosen(), agent = AGENTS.find((a) => a.id === who.value);
+    if (!repo) throw new Error('請先選專案');
+    const t = await assign(repo.full, agent.name, briefText(w, !repo.isPrivate), getToken());
+    t.isPrivate = repo.isPrivate;
+    sent.set(t.repo, Date.now());
+    data.tasks.push(t);
+    drafts.delete('brief/new');
+    show();
+    openTask(t, true);
+    return '';
+  } }]));
+}
+// 放進會議室的輸入框，不會自動送出。有會議正在開就放進那一場
+function bringToMeeting(text) {
+  const now = data.tasks.filter((t) => t.isMeeting && t.status !== 'done'), key = now.length === 1 ? now[0].id : 'meeting/new', old = drafts.get(key)?.trim();
+  if (!old?.includes(text)) drafts.set(key, old ? `${old}\n\n${text}` : text);
+  openMeeting();
+  $('dialog').querySelector('.writer textarea')?.scrollIntoView({ block: 'center' });
 }
 
 function openPerson(id) {
@@ -496,7 +527,7 @@ function openMeeting() {
     why.textContent = !r ? '' : !r.isPrivate ? '這是公開專案，分工單要你看過才派。' : how.value ? '還有事要你決定時，會停下來等你。' : '三輪討論結束後會列出分工單，你選好人再派。';
   };
   pick.addEventListener('change', sync); how.addEventListener('change', sync); sync();
-  if (data.board || demo) nodes.push(section('開新會議', el('p', 'hint', '三輪討論：先各自寫看法，再互相檢查，最後各自結論，約 3 到 4 分鐘。小問題用「只問一句」，比較省額度。'), el('p', 'hint', '內容會送到三家公司，不要寫公司資料、個人資料或密碼。'), el('p', 'hint', '討論完要派工給 code 嗎？'), pick, how, why, writer('meeting/new', '想討論什麼？', [['開始三輪討論', 'button', `${FULL}\n`], ['只問一句', '', '']].map(([text, cls, mark]) => ({ text, cls, run: async (w) => {
+  if (data.board || demo) nodes.push(section('開新會議', el('p', 'hint', '三輪討論：先各自寫看法，再互相檢查，最後各自結論，約 3 到 4 分鐘。小問題用「只問一句」，比較省額度。'), el('p', 'hint', '內容會送到三家公司，不要寫公司資料、個人資料或密碼。'), el('p', 'hint', '他們看不到你的專案。要討論專案，先請 Claude Code 或 Codex 寫一份簡報。'), button('寫專案簡報', '', () => openBrief()), el('p', 'hint', '討論完要派工給 code 嗎？'), pick, how, why, writer('meeting/new', '想討論什麼？', [['開始三輪討論', 'button', `${FULL}\n`], ['只問一句', '', '']].map(([text, cls, mark]) => ({ text, cls, run: async (w) => {
     const t = await assign(boardRepo(data.board), '會議', `${chosen() ? projectMark(chosen().name, how.value === 'direct') : ''}${mark}${w}`, getToken());
     sent.set(t.repo, Date.now());
     data.tasks.push(t);

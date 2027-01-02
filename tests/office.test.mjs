@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { toTask, trusted, safeUrl, linkAfter, officePeople, parseNames, agentOf } from '../js/status.js';
+import { briefText, isBrief, toMeeting } from '../js/brief.js';
 import { dayOf, shiftDay, onDay, search } from '../js/diary.js';
 import { walk, clear } from '../js/walk.js';
 import { NODES, OBSTACLES, MEETING_SEATS, OWN_SEATS, DESKS } from '../js/map.js';
@@ -239,4 +240,12 @@ test('打開 App：電腦先桌面版，手機先手機版，最後網頁版', (
   const phone = appChoices(deviceOf('Mozilla/5.0 (Linux; Android 16; Pixel 6)'), 'chatgpt')[0];
   assert.deepEqual(phone.ways.map((w) => w.text), ['手機版', '網頁版']);
   assert.match(phone.ways[0].href, /^intent:\/\/chatgpt\.com\/#Intent;scheme=https;package=com\.openai\.chatgpt;/);
+});
+
+test('專案簡報：交代內容固定，帶去會議時第一行是題目', () => {
+  const b = briefText('首頁太亂\n手機也要好用');
+  assert.equal(b.split('\n')[0], '專案簡報：首頁太亂');
+  assert.ok(b.includes('只看不改') && !b.includes('公開專案') && briefText('x', true).includes('公開專案'));
+  assert.ok(isBrief(b) && !isBrief('一般工作'));
+  assert.equal(toMeeting(b, '開發目的：記帳\n\n- 自動測試：通過'), '首頁太亂\n手機也要好用\n\n【專案簡報】\n開發目的：記帳');
 });
