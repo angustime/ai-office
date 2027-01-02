@@ -11,6 +11,7 @@ export const PLAN = { no: 4, mark: '【分工單】', name: '會後派工・分�
 export const DIRECT = '【直接派】';
 export const AFTER = [
   '開會時選了專案，第三輪結束後會列出分工單，最多兩件。',
+  '大家請 Angus 決定、但他還沒回答的事不會列進去。在「會後派工」寫下決定，再按「列出分工單」就會加入。',
   '每件工作由誰做，由 Angus 選：Claude Code、Codex，或不做。',
   '選「討論完直接派」就照建議的人選自動派工。還有事要 Angus 決定時，會停下來等他。',
   '公開專案一律要 Angus 先看過，因為分工單別人也看得到。',
@@ -28,7 +29,7 @@ export function parsePlan(text) {
   const raw = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)), str = (x, n) => String(x ?? '').trim().slice(0, n);
   if (!Array.isArray(raw.tasks)) throw new Error('分工單格式不對');
   return {
-    ask: str(raw.ask, 600), note: str(raw.note, 400),
+    ask: str(raw.ask, 600), note: str(raw.note, 1000),
     tasks: raw.tasks.slice(0, 2).map((t) => ({ title: str(t.title, 40), detail: str(t.detail, 1500), done: str(t.done, 600), who: t.who === 'codex' ? 'codex' : 'claude-code', why: str(t.why, 200).replace(/claude-code/gi, 'Claude Code').replace(/codex/gi, 'Codex') })).filter((t) => t.title && t.detail),
   };
 }

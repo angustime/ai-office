@@ -303,7 +303,7 @@ function projectPick(first) {
 function planCard(t, plan, after) {
   const box = el('div', 'plan'), repo = data.repos?.find((r) => r.name === plan.repo), rows = [], lines = [], note = el('p', 'note');
   note.setAttribute('role', 'status');
-  box.append(el('p', 'meta', `專案：${projectName(plan.repo, data.names)}`));
+  box.append(el('p', 'meta', `專案：${projectName(plan.repo, data.names)}・這次列出 ${plan.tasks.length} 件工作`));
   if (plan.ask) {
     const ask = el('div', 'sent late');
     ask.append(el('b', '', '派工前要你先決定'), rich(plan.ask));
@@ -322,6 +322,7 @@ function planCard(t, plan, after) {
     rows.push({ job, who, text });
     box.append(part);
   }
+  if (plan.note) box.append(section('為什麼這樣列、還有什麼沒列', rich(plan.note)), el('p', 'hint', '想加進來或修改：到最下面的「會後派工」寫下你的決定，再按「列出分工單」。'));
   if (!plan.tasks.length) return box;
   if (!repo) { box.append(el('p', 'hint', '找不到這個專案，沒辦法派工。')); return box; }
   if (!repo.isPrivate) box.append(el('p', 'sent late', '這是公開專案，派出去的內容別人也看得到，請先確認沒有私人內容。'));
@@ -350,7 +351,7 @@ function planCard(t, plan, after) {
     show();
     if (!wrong) after();
   });
-  box.append(go, el('p', 'hint', '兩件都給同一位時，會一件一件做。做完會舉手，你按「可以」才會上線。'), note);
+  box.append(go, el('p', 'hint', `${plan.tasks.length > 1 ? '兩件都給同一位時，會一件一件做。' : ''}做完會舉手，你按「可以」才會上線。`), note);
   return box;
 }
 
@@ -365,16 +366,21 @@ function openRoom(t) {
       ...[['再討論三輪', 'button', `${FULL}\n`], ['只問一句', '', '']].map(([text, cls, mark]) => ({ text, cls, run: async (w) => { await reply(t, mark + w, getToken()); sent.set(t.repo, Date.now()); wait = true; await draw(); return ''; } })),
       { text: '結束會議', empty: true, run: async (w) => { await reply(t, w || '會議結束，謝謝大家。', getToken(), true); sent.set(t.repo, Date.now()); t.status = 'done'; await draw(); nodes[2].hidden = true; return ''; } },
     ]), el('p', 'hint', '「再討論三輪」約 3 到 4 分鐘；「只問一句」每人回答一次，寫 @ChatGPT、@Claude 或 @Gemini 就只問那一位。討論中送出的話，會排在後面處理。'));
-    const { pick, chosen } = projectPick('選擇專案…'), tip = el('p', 'note');
+    const { pick, chosen } = projectPick('選擇專案…'), tip = el('p', 'note'), want = el('textarea'), key = `plan/${t.id}`;
     tip.setAttribute('role', 'status');
+    want.rows = 3;
+    want.value = drafts.get(key) || '';
+    want.placeholder = '你的決定，或想加的工作（可以不寫）';
+    want.setAttribute('aria-label', want.placeholder);
+    want.addEventListener('input', () => drafts.set(key, want.value));
     const ask = button('列出分工單', '', async () => {
       if (demo) return;
       if (!chosen()) { tip.textContent = '請先選專案。'; tip.className = 'note bad'; return; }
       ask.disabled = true;
-      try { await reply(t, `${projectMark(chosen().name)}${PLAN.mark}\n請照目前的討論列出分工單。`, getToken()); sent.set(t.repo, Date.now()); wait = true; tip.textContent = ''; await draw(); } catch (e) { tip.textContent = `沒有送出：${e.message}`; tip.className = 'note bad'; } finally { ask.disabled = false; }
+      try { await reply(t, `${projectMark(chosen().name)}${PLAN.mark}\n${want.value.trim() ? `我的決定：${want.value.trim()}\n\n請照我的決定和目前的討論列出分工單。` : '請照目前的討論列出分工單。'}`, getToken()); drafts.delete(key); want.value = ''; sent.set(t.repo, Date.now()); wait = true; tip.textContent = ''; await draw(); } catch (e) { tip.textContent = `沒有送出：${e.message}`; tip.className = 'note bad'; } finally { ask.disabled = false; }
     });
     setProject = (name) => { const r = data.repos?.find((x) => x.name === name); if (r && !pick.value) pick.value = r.full; }; // 帶入上次選的專案
-    nodes.push(section('會後派工', el('p', 'hint', '把討論結果交給 Claude Code 或 Codex 做。會先列出分工單，由誰做給你選。'), pick, ask, tip));
+    nodes.push(section('會後派工', el('p', 'hint', '把討論結果交給 Claude Code 或 Codex 做。會先列出分工單，一次最多兩件，由誰做給你選。大家請你決定的事，寫在這裡就會一起列進去。'), pick, want, ask, tip));
   }
   const more = el('p', 'links');
   if (t.record) more.append(link(t.record, '會議紀錄'));
