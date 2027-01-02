@@ -87,7 +87,7 @@ async function setLabels(job, add, extra = {}) {
 }
 const say = (job, text) => api('POST', `${job.repo}/issues/${job.number}/comments`, { body: `**${NAMES[job.agent]} 回報：**\n\n${text}` });
 
-const state = (() => { try { return JSON.parse(readFileSync(STATE, 'utf8')); } catch { return { since: Date.now(), issues: {} }; } })();
+export const state = (() => { try { return JSON.parse(readFileSync(STATE, 'utf8')); } catch { return { since: Date.now(), issues: {} }; } })();
 const save = () => { writeFileSync(`${STATE}.tmp`, JSON.stringify(state, null, 1)); renameSync(`${STATE}.tmp`, STATE); };
 
 const codexExe = () => {
@@ -109,7 +109,7 @@ async function checkLogin(codex) {
 const claudeExe = join(homedir(), '.local', 'bin', 'claude.exe');
 
 const running = new Map(); // 工作單 → 執行中的程式
-function ask(job, prompt, cwd, session) {
+export function ask(job, prompt, cwd, session) {
   const code = job.mode === 'code', codex = job.agent === 'codex' || job.agent === 'chatgpt', out = join(HOME, `out-${job.repo}-${job.number}.txt`);
   let cmd, args;
   if (codex) {
@@ -226,7 +226,7 @@ async function work(job, words) {
 }
 
 // Angus 按了「可以」：合併最新版、測試、上線、備份
-async function publish(job) {
+export async function publish(job) {
   const dir = copyDir(job), memo = state.issues[job.key];
   const back = async (text, label = '等你回答') => { await say(job, text); await setLabels(job, [label], { state: 'open' }); };
   try {
