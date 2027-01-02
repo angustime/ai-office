@@ -27,6 +27,8 @@ a { color: #4a5a3c; }
 #meetingRoom { left: 4%; top: 17%; width: 29%; height: 38%; }
 #managerRoom { left: 72%; top: 9%; width: 26%; height: 40%; }
 #whiteboard { left: 46.4%; top: 31.6%; width: 8.7%; height: 11.6%; }
+#rulesBoard { left: 9.2%; top: 65.3%; width: 9.2%; height: 12.4%; }
+#todayBoard { left: 82.1%; top: 65.3%; width: 9.2%; height: 12.4%; }
 .count { display: inline-grid; place-items: center; min-width: 1.6em; height: 1.6em; padding: 0 .4em; border-radius: 1em; background: var(--alert); color: #fff; font-size: .85rem; font-weight: 700; }
 
 .actor { position: absolute; width: 0; height: 0; }
@@ -105,3 +107,12 @@ summary { min-height: 32px; cursor: pointer; color: var(--soft); font-size: .9re
 .say.mine { margin-left: 15%; border-color: var(--sage); border-left-width: 1px; background: #eef3ea; }
 .say .hint { margin: 0; }
 .thinking { color: var(--sage); font-weight: 700; }
+.round { margin: 18px 0 0; padding-bottom: 4px; border-bottom: 1px solid var(--line); font-size: .95rem; }
+.say .flag { margin-left: 6px; padding: 1px 7px; border-radius: 999px; background: var(--sage); color: #fff; font-size: .78rem; }
+.rules li { margin: 4px 0; }
+.rules, .today { margin: 6px 0; padding-left: 1.3em; }
+.today { padding: 0; list-style: none; }
+.today li { display: flex; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.today time { flex: none; width: 3.2em; color: var(--soft); font-variant-numeric: tabular-nums; }
+.today .title { min-height: 0; }
+.today .meta { margin: 0; }

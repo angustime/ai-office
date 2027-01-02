@@ -1,6 +1,7 @@
 // 讀取和寫入 GitHub。金鑰只存在這台裝置的瀏覽器，只會送到 api.github.com。
 // 只有 Angus 按下送出、新增、儲存時才會寫入。
 import { toTask, trusted, safeUrl, parseNames } from './status.js';
+import { FULL } from './rules.js';
 
 const API = 'https://api.github.com';
 const KEY = 'ai-office.token';
@@ -141,7 +142,7 @@ export async function saveBoard(board, body, token) {
 // 交代新工作：full 是儲存庫全名。開頭的記號讓 scripts/replies.mjs 認得
 export const boardRepo = (board) => board.api.split('/').slice(2, 4).join('/');
 export async function assign(full, label, text, token) {
-  const title = text.split('\n')[0].trim();
+  const title = text.replace(FULL, '').trim().split('\n')[0].trim();
   const raw = await call('POST', `/repos/${full}/issues`, token, { title: title.length > 40 ? `${title.slice(0, 40)}…` : title, body: `**Angus 交代：**\n\n${text}`, labels: [label] });
   return toTask(raw, { name: full.split('/')[1], full_name: full, private: raw.repository?.private ?? true });
 }

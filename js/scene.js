@@ -1,5 +1,5 @@
 // 辦公室畫面：用 canvas 畫背景、角色和前景；名牌和對話框用 HTML，才能點。
-import { W, H, NODES, FOREGROUND, BOARD, route, MEETING_SEATS, OWN_SEATS, DESKS, SEATED } from './map.js';
+import { W, H, NODES, FOREGROUND, BOARDS, route, MEETING_SEATS, OWN_SEATS, DESKS, SEATED } from './map.js';
 import { STATUS, hash } from './status.js';
 import { drawAquarium } from './aquarium.js';
 
@@ -198,8 +198,7 @@ export async function createScene({ canvas, overlay, onPerson }) {
     ctx.restore();
   }
 
-  function drawBoard() {
-    const { x, y, w, h, base } = BOARD;
+  function drawBoard({ title, x, y, w, h, base }) {
     const wood = (px, py, pw, ph) => { ctx.fillStyle = '#d0a271'; ctx.strokeStyle = '#2b2320'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 3); ctx.fill(); ctx.stroke(); };
     ctx.save();
     ctx.fillStyle = 'rgba(120, 70, 45, .16)';
@@ -220,7 +219,7 @@ export async function createScene({ canvas, overlay, onPerson }) {
     ctx.fillStyle = '#3d352f';
     ctx.textBaseline = 'middle';
     ctx.font = '800 15px "Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif';
-    ctx.fillText('注意事項', x + 9, y + 14);
+    ctx.fillText(title, x + 9, y + 14);
     ctx.lineCap = 'round';
     ctx.lineWidth = 2.2;
     ctx.strokeStyle = '#a89a8d';
@@ -232,7 +231,7 @@ export async function createScene({ canvas, overlay, onPerson }) {
     ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
     ctx.drawImage(bg, 0, 0, W, H);
     drawAquarium(ctx, still.matches ? 0 : performance.now());
-    const items = [{ y: BOARD.base, draw: drawBoard }, ...layers.map((l) => ({ y: l.y, draw: () => ctx.drawImage(l.img, l.x, l.top) })), ...[...actors.values()].map((a) => ({ y: a.node === 'S4' && !a.path.length ? 436 : a.y, draw: () => drawActor(a) }))];
+    const items = [...BOARDS.map((b) => ({ y: b.base, draw: () => drawBoard(b) })), ...layers.map((l) => ({ y: l.y, draw: () => ctx.drawImage(l.img, l.x, l.top) })), ...[...actors.values()].map((a) => ({ y: a.node === 'S4' && !a.path.length ? 436 : a.y, draw: () => drawActor(a) }))];
     items.sort((p, q) => p.y - q.y).forEach((i) => i.draw());
     for (const a of actors.values()) {
       a.el.style.left = `${a.x / W * 100}%`;

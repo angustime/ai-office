@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { geminiResult, realLinks, newWords, newFails, parseReport, agentOf, firstPrompt, PROTECTED, meetingPrompt, talkOf } from '../scripts/worker.mjs';
-import { isAuto, speakers } from '../js/auto.js';
+import { isAuto } from '../js/auto.js';
+import { FULL, MANNERS, nextUp, plan, speakers, splitRound } from '../js/rules.js';
 
 const old = '2027-01-02T00:00:00Z', now = Date.parse('2027-01-02T01:00:00Z');
 const c = (id, body, login = 'angustime', created_at = old) => ({ id, body, created_at, user: { login } });
@@ -82,4 +83,30 @@ test('會議：看得出誰說了什麼，最後一位要整理', () => {
   const p = meetingPrompt({ agent: 'claude', title: '出門', talk, last: true });
   assert.ok(p.includes('帶傘') && p.includes('整理：'));
   assert.ok(!meetingPrompt({ agent: 'claude', title: '出門', talk, last: true, alone: true }).includes('整理：'));
+});
+
+test('三輪討論：每輪三位各一次，收尾的人不連續', () => {
+  const steps = plan(`${FULL}\n要不要換工具`);
+  assert.equal(steps.length, 9);
+  for (const no of [1, 2, 3]) assert.equal(new Set(steps.filter((s) => s.no === no).map((s) => s.agent)).size, 3);
+  assert.notEqual(steps[5].agent, steps[8].agent);
+  assert.deepEqual(plan('@claude 為什麼'), [{ no: 0, agent: 'claude' }]);
+  assert.deepEqual(splitRound('【第二輪】\n內容'), { no: 2, text: '內容' });
+});
+
+test('看得出輪到誰；討論中插話排在後面', () => {
+  const A = (text) => ({ who: 'Angus', text, no: 0 }), s = (who, no) => ({ who, no, text: 'x' });
+  const one = [s('Claude', 1), s('ChatGPT', 1), s('Gemini', 1)], two = [s('ChatGPT', 2), s('Gemini', 2), s('Claude', 2)], three = [s('Gemini', 3), s('Claude', 3), s('ChatGPT', 3)];
+  assert.equal(nextUp([A(FULL)]).together, true);
+  assert.deepEqual(nextUp([A(FULL), ...one, two[0]]), { no: 2, agent: 'gemini', together: false });
+  assert.deepEqual(nextUp([A(FULL), ...one, A('@gemini 再說'), ...two]), { no: 3, agent: 'gemini', together: false });
+  assert.deepEqual(nextUp([A(FULL), ...one, A('@gemini 再說'), ...two, ...three]), { no: 0, agent: 'gemini', together: false });
+  assert.equal(nextUp([A(FULL), ...one, ...two, ...three]), null);
+});
+
+test('白板上的規矩原文寫進給 AI 的說明，各輪工作不同', () => {
+  const p = (no, last) => meetingPrompt({ agent: 'gemini', title: 't', talk: [{ who: 'Angus', no: 0, text: `${FULL}\n問題` }], no, last });
+  for (const m of MANNERS) assert.ok(p(2).includes(m), m);
+  assert.ok(p(1).includes('看不到另外兩位') && p(2).includes('互相檢查') && p(3, true).includes('整理：') && !p(3).includes('整理：'));
+  assert.ok(!p(1).includes(FULL));
 });
