@@ -4,6 +4,8 @@ import { addNews, geminiResult, realLinks, newWords, newFails, parseReport, agen
 import { isAuto } from '../js/auto.js';
 import { FULL, MANNERS, PLAN, clean, nextUp, packPlan, parsePlan, plan, projectMark, projectOf, speakers, splitRound, unpackPlan, wantsPlan, REVIEW, noReview, parseReview, reviewerOf, wantsReview } from '../js/rules.js';
 import { checkLink, linkNote, linksIn } from '../scripts/evidence.mjs';
+import { createServer } from 'node:http';
+import { needsHands, openPhone, parseSteps, stepText } from '../scripts/operate.mjs';
 
 const old = '2027-01-02T00:00:00Z', now = Date.parse('2027-01-02T01:00:00Z');
 const c = (id, body, login = 'angustime', created_at = old) => ({ id, body, created_at, user: { login } });
@@ -185,4 +187,39 @@ test('進度檔：最新在上面，只留 15 則', () => {
 test('預覽：缺檔案只回 404，派工程式不會停掉', async () => {
   const src = (await import('node:fs')).readFileSync(new URL('../scripts/worker.mjs', import.meta.url), 'utf8');
   assert.ok(!/writeHead\([^\n]*\.end\(readFileSync/.test(src)); // 先回應才讀檔，讀不到時整個程式會停掉
+});
+
+test('審查時的操作：讀懂步驟，只改文件就不用操作', () => {
+  assert.deepEqual(parseSteps('```json\n{"steps":[{"do":"click","no":3},{"do":"刪除"},{"do":"wait","text":"好了"}]}\n```'), [{ do: 'click', no: 3 }, { do: 'wait', text: '好了' }]);
+  assert.equal(parseSteps('【沒問題】\n\n{"steps":[{"do":"click","no":3}]}'), null);
+  assert.equal(parseSteps('我想按第三個'), null);
+  assert.equal(parseSteps(JSON.stringify({ steps: Array(20).fill({ do: 'back' }) })).length, 8);
+  assert.equal(stepText({ do: 'type', text: '名字', value: '小明' }), '在「名字」輸入「小明」');
+  assert.equal(needsHands(['README.md', '文件/說明.docx', 'tests/a.mjs', 'scripts/test-a.mjs']), false);
+  assert.equal(needsHands(['README.md', 'js/main.js']), true);
+});
+
+test('審查時的操作：真的按得到、抓得到錯誤、連不到外面', { skip: !process.env['ProgramFiles(x86)'] }, async () => {
+  const page = `<!doctype html><meta name="viewport" content="width=device-width"><button onclick="this.textContent='按過了'">按我</button><button onclick="nope()">壞掉</button>
+    <label>名字<input id="n"></label><p id="d"></p><a href="https://example.com/" target="_blank">外面</a><div style="position:relative"><button>被擋</button><div id="蓋子" style="position:absolute;inset:0">蓋子</div></div>
+    <script>d.textContent = new Date().getFullYear(); fetch('https://data.example/a').then((r) => r.json()).then((x) => { d.textContent += x.v; fetch('https://other.example/'); });</script>`;
+  const server = createServer((q, r) => r.writeHead(q.url === '/' ? 200 : 404, { 'Content-Type': 'text/html; charset=utf-8' }).end(q.url === '/' ? page : ''));
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const phone = await openPhone(`http://localhost:${server.address().port}/`, { sample: { now: '2020-06-01T04:00:00Z', pages: { 'https://data.example/a': { status: 200, type: 'application/json', body: '{"v":"有資料"}' } } } });
+  try {
+    const first = await phone.look();
+    assert.match(first.text, /2020有資料/);
+    assert.match(phone.news().join(), /沒有讀到：https:\/\/other\.example/);
+    assert.match(await phone.step({ do: 'click', text: '按我' }), /有變化/);
+    assert.match((await phone.look()).text, /按過了/);
+    await phone.step({ do: 'click', text: '壞掉' });
+    assert.match(phone.news().join(), /網頁程式出錯：.*nope/);
+    await phone.step({ do: 'type', text: '名字', value: '小明' });
+    assert.ok((await phone.look()).list.some((x) => x.includes('內容「小明」')));
+    await phone.step({ do: 'click', text: '外面' });
+    assert.match(phone.news().join(), /會另開頁面：https:\/\/example\.com/);
+    assert.match(await phone.step({ do: 'click', text: '被擋' }), /被「蓋子」蓋住/);
+    assert.match(await phone.step({ do: 'click', text: '不存在' }), /沒有做/);
+    await assert.rejects(phone.step({ do: 'open', value: 'https://example.com/' }), /只能打開/);
+  } finally { await phone.close(); server.close(); }
 });
