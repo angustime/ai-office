@@ -1,6 +1,7 @@
 import { AGENTS, STATUS, NEEDS_ANGUS, officePeople, projectName, sortTasks, mainLink, linkAfter } from './status.js';
 import { getToken, setToken, clearToken, loadOffice, demoOffice } from './github.js';
 import { createScene } from './scene.js';
+import { checkUpdate } from './update.js';
 
 const EVERY = 2 * 60e3;
 const DRIVE = 'https://drive.google.com/drive/search?q=' + encodeURIComponent('AI 辦公室');
@@ -122,7 +123,8 @@ function openBoard() {
   openDialog(b.title, ...nodes);
 }
 
-$('refresh').addEventListener('click', refresh);
+const update = () => checkUpdate({ busy: () => !!document.querySelector('dialog[open]') });
+$('refresh').addEventListener('click', () => { refresh(); update(); });
 $('meetingRoom').addEventListener('click', openMeeting);
 $('whiteboard').addEventListener('click', openBoard);
 $('managerRoom').addEventListener('click', goManager);
@@ -138,8 +140,10 @@ $('tokenForm').addEventListener('submit', (e) => {
   changeToken();
 });
 $('removeToken').addEventListener('click', () => { clearToken(); $('settings').close(); changeToken(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) update(); });
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !demo && Date.now() - lastOk > EVERY) refresh(); });
-setInterval(() => { if (!document.hidden && !demo) refresh(); }, EVERY);
+setInterval(() => { if (!document.hidden) { update(); if (!demo) refresh(); } }, EVERY);
+update();
 
 refresh();
 createScene({ canvas: $('canvas'), overlay: $('overlay'), onPerson: openPerson }).then((s) => {
