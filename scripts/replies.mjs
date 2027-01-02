@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { findRepo } from './punch.mjs';
+import { AUTO } from '../js/auto.js';
 
 const OWNER = 'angustime', MINE = '**Angus 回覆：**', NEW = '**Angus 交代：**', SKIP = new Set(['ai-office-notes']), DAYS = 7;
 const OTHERS = ['Codex', 'ChatGPT', 'Gemini']; // 這些工作單的回覆不是給 Claude Code 的
@@ -33,7 +34,9 @@ export function pickReplies(data, now = Date.now()) {
 }
 
 // mine：這個對話正在做的專案。其他專案只在沒有指定專案的資料夾提一次，之後打開該專案時仍會讀到
-export function decide(replies, mine, atRoot, seen) {
+// auto：派工程式正在執行，它負責的專案就不用在對話裡重複處理
+export function decide(all, mine, atRoot, seen, auto = false) {
+  const replies = auto ? all.filter((r) => !AUTO[r.repo]) : all;
   const work = replies.filter((r) => mine.has(r.repo) && !seen.done.includes(r.id));
   const tell = atRoot ? replies.filter((r) => !mine.has(r.repo) && !seen.done.includes(r.id) && !seen.told.includes(r.id)) : [];
   return { work, tell };
@@ -58,7 +61,8 @@ function main() {
     const mine = new Set([here, ...Object.keys(session.issue || {})].filter(Boolean));
     const data = JSON.parse(execFileSync('gh', ['api', 'graphql', '-f', `query=${QUERY}`], { encoding: 'utf8', timeout: 8000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }));
     const seen = read(file, { done: [], told: [] });
-    const result = decide(pickReplies(data), mine, !here, seen);
+    const alive = read(join(homedir(), 'AI_Projects_Tools', 'office', 'state.json'), {}).alive || 0;
+    const result = decide(pickReplies(data), mine, !here, seen, Date.now() - alive < 3 * 60e3);
     if (!result.work.length && !result.tell.length) return;
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: message(result) } }));
     const keep = (old, add) => [...old, ...add.map((r) => r.id)].slice(-500);
@@ -67,4 +71,4 @@ function main() {
     try { appendFileSync(join(DIR, 'log.txt'), `${new Date().toISOString()} 讀取回覆：${String(e.stderr || e.message).trim().slice(0, 300)}\n`); } catch { /* 記錄不了就算了 */ }
   }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && !process.env.AI_OFFICE_WORKER) main();

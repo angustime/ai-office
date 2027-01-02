@@ -48,11 +48,14 @@ async function pool(items, size, fn) {
   }));
 }
 
-export async function loadOffice(token) {
-  const repos = (await getAll('/user/repos?affiliation=owner&sort=pushed', token)).filter((r) => !r.archived);
+// prev＋only：只重讀指定的專案，其他沿用上次的資料
+export async function loadOffice(token, prev = null, only = []) {
+  const repos = prev
+    ? prev.repos.filter((r) => only.includes(r.name)).map((r) => ({ name: r.name, full_name: r.full, private: r.isPrivate, open_issues_count: 1 }))
+    : (await getAll('/user/repos?affiliation=owner&sort=pushed', token)).filter((r) => !r.archived);
   const since = new Date(Date.now() - DAYS * 86400e3).toISOString();
   const tasks = [], failed = [];
-  let board = null, names = {}, fatal = null;
+  let board = null, names = { ...prev?.names }, fatal = null;
   await pool(repos, 6, async (repo) => {
     if (fatal) return;
     const base = `/repos/${repo.full_name}/issues`;
@@ -79,6 +82,11 @@ export async function loadOffice(token) {
     }
   });
   if (fatal) throw fatal;
+  if (board) names[board.api.split('/')[3].toLowerCase()] ??= '辦公室';
+  if (prev) {
+    const again = new Set(repos.map((r) => r.name).filter((n) => !failed.includes(n)));
+    return { ...prev, tasks: [...prev.tasks.filter((t) => !again.has(t.repo)), ...tasks], board: board || prev.board, names };
+  }
   return { tasks, board, names, failed, repos: repos.map((r) => ({ name: r.name, full: r.full_name, isPrivate: r.private })) };
 }
 
@@ -92,10 +100,10 @@ export async function loadReport(task, token) {
   const list = raw.comments ? await get(`${task.api}/comments?per_page=100&page=${page}`, token) : [];
   const repo = { private: task.isPrivate };
   return {
-    body: raw.body || '',
+    body: (raw.body || '').replace(/^\*\*Angus 交代：\*\*\s*/, ''),
     comments: list.filter((c) => trusted(c, repo)).map((c) => {
       const mine = (c.body || '').startsWith(MINE);
-      return { mine, text: mine ? c.body.slice(MINE.length).trim() : c.body || '', at: c.created_at };
+      return { mine, text: mine ? c.body.slice(MINE.length).trim() : (c.body || '').replace(/^\*\*[\w ]+ 回報：\*\*\s*/, ''), at: c.created_at };
     }),
   };
 }

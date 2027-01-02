@@ -1,0 +1,2 @@
+# 兩件工作同時加紀錄時，兩邊都保留
+WORKLOG.md merge=union

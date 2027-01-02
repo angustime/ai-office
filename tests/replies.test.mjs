@@ -36,3 +36,9 @@ test('網頁交代的新工作也讀得到，別人冒充的不算', () => {
   const r = pickReplies(data(['a', mine, { ...item(2, []), body: mine.body, author: { login: 'stranger' } }]));
   assert.deepEqual(r.map((x) => [x.number, x.text, x.fresh]), [[1, '加排行榜', true]]);
 });
+
+test('派工程式執行中時，它負責的專案不在對話裡重複處理', () => {
+  const r = [{ id: 1, repo: 'ai-office' }, { id: 2, repo: 'b' }], none = { done: [], told: [] }, mine = new Set(['ai-office', 'b']);
+  assert.deepEqual(decide(r, mine, false, none, true).work.map((x) => x.id), [2]);
+  assert.deepEqual(decide(r, mine, false, none).work.map((x) => x.id), [1, 2]);
+});
