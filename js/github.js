@@ -100,10 +100,13 @@ export async function loadReport(task, token) {
   const list = raw.comments ? await get(`${task.api}/comments?per_page=100&page=${page}`, token) : [];
   const repo = { private: task.isPrivate };
   return {
+    fromWeb: (raw.body || '').startsWith('**Angus 交代：**'),
+    talking: raw.state === 'open' && !raw.labels.some((l) => WAITING.includes(l.name)),
+    closed: raw.state === 'closed', at: raw.created_at,
     body: (raw.body || '').replace(/^\*\*Angus 交代：\*\*\s*/, ''),
     comments: list.filter((c) => trusted(c, repo)).map((c) => {
       const mine = (c.body || '').startsWith(MINE);
-      return { mine, text: mine ? c.body.slice(MINE.length).trim() : (c.body || '').replace(/^\*\*[\w ]+ 回報：\*\*\s*/, ''), at: c.created_at };
+      return { mine, who: /^\*\*([\w ]+) 回報：\*\*/.exec(c.body || '')?.[1] || '', text: mine ? c.body.slice(MINE.length).trim() : (c.body || '').replace(/^\*\*[\w ]+ 回報：\*\*\s*/, ''), at: c.created_at };
     }),
   };
 }
@@ -137,9 +140,10 @@ export async function saveBoard(board, body, token) {
 
 // 交代新工作：full 是儲存庫全名。開頭的記號讓 scripts/replies.mjs 認得
 export const boardRepo = (board) => board.api.split('/').slice(2, 4).join('/');
-export async function assign(full, agentName, text, token) {
+export async function assign(full, label, text, token) {
   const title = text.split('\n')[0].trim();
-  await call('POST', `/repos/${full}/issues`, token, { title: title.length > 40 ? `${title.slice(0, 40)}…` : title, body: `**Angus 交代：**\n\n${text}`, labels: [agentName] });
+  const raw = await call('POST', `/repos/${full}/issues`, token, { title: title.length > 40 ? `${title.slice(0, 40)}…` : title, body: `**Angus 交代：**\n\n${text}`, labels: [label] });
+  return toTask(raw, { name: full.split('/')[1], full_name: full, private: raw.repository?.private ?? true });
 }
 
 // 沒有金鑰時的示範內容（全部是假的）

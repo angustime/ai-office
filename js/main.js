@@ -1,7 +1,7 @@
 import { AGENTS, CODERS, STATUS, NEEDS_ANGUS, officePeople, projectName, sortTasks, linkAfter } from './status.js';
 import { getToken, setToken, clearToken, loadOffice, demoOffice, loadReport, reply, addToBoard, saveBoard, assign, boardRepo } from './github.js';
 import { qr } from './qr.js';
-import { PREVIEW_PORT, isAuto } from './auto.js';
+import { PREVIEW_PORT, isAuto, speakers } from './auto.js';
 import { appChoices, deviceOf } from './apps.js';
 import { createScene } from './scene.js';
 import { checkUpdate } from './update.js';
@@ -15,12 +15,13 @@ const link = (href, text, cls) => { const a = el('a', cls, text); a.href = href;
 let data = null, people = [], scene = null, demo = false, loading = false, lastOk = 0, generation = 0;
 const sent = new Map(); // 專案 → 剛送出的時間
 let openedTask = null; // 視窗裡正在看的工作
+let flash = null; // 剛送出的成功訊息。視窗自動更新時再放一次，才不會一閃就不見
 
 function taskItem(t) {
   const li = el('li', `task s-${t.status}`);
   const agent = AGENTS.find((a) => a.id === t.agent);
   const meta = el('p', 'meta');
-  meta.append(el('b', 'tag', STATUS[t.status].text), ` ${agent ? agent.name : '未指派'}・${projectName(t.repo, data.names)}・${t.kind}`);
+  meta.append(el('b', 'tag', STATUS[t.status].text), t.isMeeting ? ' 會議室' : ` ${agent ? agent.name : '未指派'}・${projectName(t.repo, data.names)}・${t.kind}`);
   const links = el('p', 'links');
   for (const [url, text] of [[t.chat, 'AI 對話'], [t.record, '會議紀錄'], [t.url, 'GitHub']]) if (url) links.append(link(url, text));
   const open = el('button', 'title', t.title);
@@ -100,7 +101,7 @@ async function quick() {
 
 // 視窗開著時，AI 開工或做完就換成新的內容；正在打字就不打斷
 function followTask() {
-  if (!openedTask || !$('dialog').open) return;
+  if (!openedTask || openedTask.isMeeting || !$('dialog').open) return; // 會議自己會更新
   const t = data.tasks.find((x) => x.id === openedTask.id);
   if (!t || t.status === openedTask.status || [...$('dialogBody').querySelectorAll('textarea')].some((a) => a.value.trim())) return;
   openTask(t);
@@ -192,7 +193,7 @@ function writer(key, label, actions, value = '') {
   area.placeholder = label;
   area.addEventListener('input', () => drafts.set(key, area.value));
   note.setAttribute('role', 'status');
-  const say = (text, bad) => { note.textContent = text; note.classList.toggle('bad', !!bad); };
+  const say = (text, bad, ok) => { note.textContent = text; note.classList.toggle('bad', !!bad); note.classList.toggle('ok', !!ok); if (ok) note.scrollIntoView({ block: 'nearest' }); };
   for (const { text, cls = '', empty = false, run } of actions) row.append(button(text, cls, async () => {
     const words = area.value.trim();
     if (!words && !empty) { say('請先輸入內容。', true); area.focus(); return; }
@@ -203,7 +204,7 @@ function writer(key, label, actions, value = '') {
       const done = await run(words);
       drafts.delete(key);
       area.value = '';
-      say(done);
+      say(done, false, true);
       refresh();
     } catch (e) {
       console.error(e);
@@ -220,11 +221,13 @@ const copy = (text) => navigator.clipboard.writeText(text).then(() => true, () =
 const when = (at) => new Date(at).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 
 // 一件工作：看回報、回覆、打開 App
-async function openTask(t) {
+async function openTask(t, fresh = false) {
+  if (t.isMeeting) { openRoom(t); return; }
   const agent = AGENTS.find((a) => a.id === t.agent), project = projectName(t.repo, data.names);
   const report = el('div', '', '讀取中…');
   let changed = false;
-  const send = async (words, close) => {
+  const send = async (words, close) => { const text = await deliver(words, close); flash = { id: t.id, at: Date.now(), text }; return text; };
+  const deliver = async (words, close) => {
     const text = words || '看過了，可以。';
     await reply(t, text, getToken(), close);
     sent.set(t.repo, Date.now());
@@ -238,6 +241,8 @@ async function openTask(t) {
   const actions = [{ text: '送出回覆', cls: 'button', run: (w) => send(w, false) }];
   if (t.kind !== 'PR') actions.push({ text: '可以，這件完成', empty: true, run: (w) => send(w, true) });
   const nodes = [el('p', 'meta', `${STATUS[t.status].text}・${agent ? agent.name : '未指派'}・${project}`), section('回報內容', report)];
+  if (fresh) nodes.unshift(sentCard(t, agent));
+  else if (flash?.id === t.id && Date.now() - flash.at < 60e3) nodes.unshift(el('p', 'note ok', flash.text));
   if (t.status !== 'done') nodes.push(section('你的回覆', writer(t.id, '在這裡輸入要回覆的話', actions)));
   nodes.push(apps(t.agent, t.chat));
   const more = el('p', 'links');
@@ -271,6 +276,71 @@ async function openTask(t) {
   } catch (e) { console.error(e); report.replaceChildren(el('p', 'bad', `讀不到內容：${e.message}`)); }
 }
 
+// 剛派工：清楚說明有沒有送到，太久沒開工就提醒
+function sentCard(t, agent) {
+  const box = el('div', 'sent'), text = el('p', '', `${agent.name} 大約半分鐘內會開始做，做完會舉手。這裡會自動更新，也可以先關掉。`);
+  box.setAttribute('role', 'status');
+  box.append(el('strong', '', `✓ 派工成功，已經交給 ${agent.name}`), text);
+  setTimeout(() => { if (box.isConnected) { text.textContent = '還沒有開工。請確認家裡電腦有開機；開機後會自己補做，不用再送一次。'; box.classList.add('late'); } }, 120e3);
+  return box;
+}
+
+// 會議室：像聊天室，Angus 說一句，三位輪流回應
+function openRoom(t) {
+  const chat = el('div', 'chat'), state = el('p', 'hint'), done = t.status === 'done';
+  state.setAttribute('role', 'status');
+  const nodes = [chat, state];
+  if (!done) {
+    nodes.push(writer(t.id, '說說你的想法，或問下一個問題', [
+      { text: '送出', cls: 'button', run: async (w) => { await reply(t, w, getToken()); sent.set(t.repo, Date.now()); wait = true; await draw(); return ''; } },
+      { text: '結束會議', empty: true, run: async (w) => { await reply(t, w || '會議結束，謝謝大家。', getToken(), true); sent.set(t.repo, Date.now()); t.status = 'done'; await draw(); nodes[2].hidden = true; return ''; } },
+    ]), el('p', 'hint', '只想問一位，就寫 @ChatGPT、@Claude 或 @Gemini。'));
+  }
+  const more = el('p', 'links');
+  if (t.record) more.append(link(t.record, '會議紀錄'));
+  if (t.url) more.append(link(t.url, '在 GitHub 看'));
+  nodes.push(more);
+  openDialog(t.title, ...nodes);
+  openedTask = t;
+  if (demo) { chat.append('這裡會顯示大家的討論。'); return; }
+  chat.append(el('p', 'hint', '讀取中…'));
+  let count = -1, busy = false, wait = false;
+  const bubble = (who, text, at) => {
+    const a = AGENTS.find((x) => x.name === who), d = el('div', who === 'Angus' ? 'say mine' : 'say'), name = el('b', '', who || '會議內容');
+    if (a) { name.style.color = a.color; d.style.borderColor = a.color; }
+    const head = el('p', 'hint'); head.append(name, `・${when(at)}`);
+    d.append(head, rich(text));
+    return d;
+  };
+  async function draw() {
+    if (busy) return;
+    busy = true;
+    try {
+      const r = await loadReport(t, getToken());
+      const list = [{ who: r.fromWeb ? 'Angus' : '', text: r.body, at: r.at }, ...r.comments.map((c) => ({ ...c, who: c.mine ? 'Angus' : c.who }))].filter((x) => x.text.trim());
+      const from = list.findLastIndex((x) => x.who === 'Angus'), asked = list[from];
+      const next = asked && speakers(asked.text, list.filter((x) => x.who === 'Angus').length).find((id) => !list.slice(from + 1).some((x) => x.who === AGENTS.find((a) => a.id === id).name));
+      if (r.talking) wait = false;
+      const live = (r.talking || wait) && next && !r.closed;
+      state.textContent = r.closed ? '會議已經結束。' : !live ? (asked ? '輪到你說話。' : '') : Date.now() - Date.parse(list.at(-1).at) > 180e3 ? '等了一陣子還沒有人說話。請確認家裡電腦有開機。' : `${AGENTS.find((a) => a.id === next).name} 正在想…`;
+      state.classList.toggle('thinking', !!live);
+      if (list.length !== count) {
+        const first = count < 0; count = list.length;
+        chat.replaceChildren(...list.map((x) => bubble(x.who, x.text, x.at)));
+        // 停在最新一則的開頭，長的發言才不用往回捲
+        if (first ? list.length > 1 : true) chat.lastElementChild.scrollIntoView({ block: 'nearest' });
+      }
+    } catch (e) { console.error(e); state.textContent = `讀不到內容：${e.message}`; } finally { busy = false; }
+  }
+  draw();
+  if (!done) {
+    const timer = setInterval(() => {
+      if (openedTask !== t || !$('dialog').open || t.status === 'done') { clearInterval(timer); return; }
+      if (!document.hidden) draw();
+    }, 6000);
+  }
+}
+
 // 交代新工作。做專案的兩位要選專案，其他人記在放白板的私人儲存庫
 function newWork(a) {
   const coder = CODERS.includes(a.id), nodes = [];
@@ -292,9 +362,10 @@ function newWork(a) {
   nodes.push(writer(`new/${a.id}`, `要請 ${a.name} 做什麼？`, [{ text: '送出', cls: 'button', run: async (w) => {
     if (coder && !pick.value) throw new Error('請先選專案');
     const full = coder ? pick.value : boardRepo(data.board);
-    await assign(full, a.name, w, getToken());
-    sent.set(full.split('/')[1], Date.now());
-    if (isAuto(full.split('/')[1], a.id)) return `已送出。家裡電腦開著的話，${a.name} 大約半分鐘內會開始做，做完會舉手。`;
+    const t = await assign(full, a.name, w, getToken());
+    t.isPrivate = data.repos.find((r) => r.full === full)?.isPrivate !== false;
+    sent.set(t.repo, Date.now());
+    if (isAuto(t.repo, a.id)) { data.tasks.push(t); drafts.delete(`new/${a.id}`); openTask(t, true); return ''; }
     if (a.id === 'claude-code') return '已送出。下次你在家裡電腦對 Claude Code 說話時，它會讀到。';
     return `已記成工作單。${a.name} 不會自己開始，請打開 App ${await copy(w) ? '貼上（已經幫你複製好了）' : '告訴它內容'}。`;
   } }]));
@@ -320,9 +391,19 @@ function openPerson(id) {
 function openMeeting() {
   const meetings = sortTasks(data.tasks.filter((t) => t.isMeeting)), now = meetings.filter((t) => t.status !== 'done');
   if (now.length === 1) { openTask(now[0]); return; }
+  const nodes = [];
+  if (data.board || demo) nodes.push(section('開新會議', el('p', 'hint', 'ChatGPT、Claude、Gemini 會輪流發言，互相補充，最後一位整理重點。每問一次，三家的額度都會用到一點。'), el('p', 'hint', '內容會送到三家公司，不要寫公司資料、個人資料或密碼。'), writer('meeting/new', '想討論什麼？', [{ text: '開始討論', cls: 'button', run: async (w) => {
+    const t = await assign(boardRepo(data.board), '會議', w, getToken());
+    sent.set(t.repo, Date.now());
+    data.tasks.push(t);
+    drafts.delete('meeting/new');
+    show();
+    openRoom(t);
+    return '';
+  } }])));
   const list = el('ul', 'tasks');
-  fill(list, meetings, '目前沒有會議。');
-  openDialog('會議室', list, link((data.board && linkAfter(data.board.body, '會議資料夾')) || DRIVE, '打開「AI 辦公室」資料夾', 'button'));
+  if (meetings.length) { fill(list, meetings); nodes.push(section(now.length ? '會議' : '最近開過的會', list)); }
+  openDialog('會議室', ...nodes, link((data.board && linkAfter(data.board.body, '會議資料夾')) || DRIVE, '打開「AI 辦公室」資料夾', 'button'));
 }
 
 function openBoard() {
@@ -345,6 +426,14 @@ function openSettings() {
   $('tokenState').textContent = getToken() ? '這台裝置已經存有金鑰。' : '這台裝置還沒有金鑰。';
   $('removeToken').hidden = !getToken();
   $('settings').showModal();
+}
+
+// 點小視窗外面就關掉。按下和放開都在外面才算，選字拖出去不會誤關；沒送出的字會留著
+for (const d of document.querySelectorAll('dialog')) {
+  const outside = (e) => { const r = d.getBoundingClientRect(); return e.target === d && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom); };
+  let down = false;
+  d.addEventListener('pointerdown', (e) => { down = outside(e); });
+  d.addEventListener('click', (e) => { if (down && outside(e)) d.close(); down = false; });
 }
 
 const update = () => checkUpdate({ busy: () => !!document.querySelector('dialog[open]') });

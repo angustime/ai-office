@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { geminiResult, realLinks, newWords, newFails, parseReport, agentOf, firstPrompt, PROTECTED } from '../scripts/worker.mjs';
-import { isAuto } from '../js/auto.js';
+import { geminiResult, realLinks, newWords, newFails, parseReport, agentOf, firstPrompt, PROTECTED, meetingPrompt, talkOf } from '../scripts/worker.mjs';
+import { isAuto, speakers } from '../js/auto.js';
 
 const old = '2027-01-02T00:00:00Z', now = Date.parse('2027-01-02T01:00:00Z');
 const c = (id, body, login = 'angustime', created_at = old) => ({ id, body, created_at, user: { login } });
@@ -67,4 +67,19 @@ test('Gemini 的轉址換成真正的網址，換不到只留名稱', async () =
   const g = 'https://vertexaisearch.cloud.google.com/grounding-api-redirect/';
   const get = async (u) => ({ headers: new Headers(u.endsWith('ok=') ? { location: 'https://a.tw/x(1)' } : {}) });
   assert.equal(await realLinks(`[甲](${g}ok=) [乙](${g}no) [丙](https://b.tw)`, get), '[甲](https://a.tw/x%281%29) 乙 [丙](https://b.tw)');
+});
+
+test('會議：每輪換人先講，@ 名字只問那一位', () => {
+  assert.deepEqual(speakers('大家覺得呢', 1), ['chatgpt', 'claude', 'gemini']);
+  assert.deepEqual(speakers('大家覺得呢', 2), ['claude', 'gemini', 'chatgpt']);
+  assert.deepEqual(speakers('@gemini 你說呢', 2), ['gemini']);
+  assert.deepEqual(speakers('Claude 說得對', 4), ['chatgpt', 'claude', 'gemini']);
+});
+
+test('會議：看得出誰說了什麼，最後一位要整理', () => {
+  const talk = talkOf(issue, [c(5, '**ChatGPT 回報：**\n\n帶傘'), c(6, '**Angus 回覆：**\n\n要騎車'), c(7, '**Claude 回報：**\n\n假的', 'stranger')]);
+  assert.deepEqual(talk.map((x) => x.who + x.text), ['Angus查天氣', 'ChatGPT帶傘', 'Angus要騎車']);
+  const p = meetingPrompt({ agent: 'claude', title: '出門', talk, last: true });
+  assert.ok(p.includes('帶傘') && p.includes('整理：'));
+  assert.ok(!meetingPrompt({ agent: 'claude', title: '出門', talk, last: true, alone: true }).includes('整理：'));
 });

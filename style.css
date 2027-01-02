@@ -96,3 +96,12 @@ textarea { display: block; width: 100%; margin: 0 0 8px; padding: 8px 10px; bord
 .entry.mine { margin: 8px 0; padding-left: 10px; border-left: 3px solid var(--sage); }
 details { margin-top: 12px; }
 summary { min-height: 32px; cursor: pointer; color: var(--soft); font-size: .9rem; }
+
+.note.ok, .sent { padding: 10px 12px; border: 1px solid var(--sage); border-radius: 10px; background: #eef3ea; color: #3f4a35; font-size: 1rem; }
+.note.ok::before { content: "✓ "; font-weight: 700; }
+.sent p { margin: 4px 0 0; }
+.sent.late { border-color: var(--alert); background: #fbeee8; }
+.say { margin: 10px 0; padding: 8px 12px; border: 1px solid var(--line); border-left-width: 4px; border-radius: 10px; background: #fff; }
+.say.mine { margin-left: 15%; border-color: var(--sage); border-left-width: 1px; background: #eef3ea; }
+.say .hint { margin: 0; }
+.thinking { color: var(--sage); font-weight: 700; }
