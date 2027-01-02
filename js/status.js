@@ -1,10 +1,10 @@
 // 把 GitHub 的工作單（issue）和 PR 轉成辦公室看得懂的狀態。純計算，不碰畫面，方便測試。
 export const AGENTS = [
-  { id: 'claude', name: 'Claude', color: '#AD623D', chat: 'https://claude.ai/new' },
-  { id: 'chatgpt', name: 'ChatGPT', color: '#416A5C', chat: 'https://chatgpt.com/' },
-  { id: 'gemini', name: 'Gemini', color: '#435E87', chat: 'https://gemini.google.com/app' },
-  { id: 'codex', name: 'Codex', color: '#42464D', chat: 'https://chatgpt.com/codex' },
-  { id: 'claude-code', name: 'Claude Code', color: '#9D4628', chat: 'https://claude.ai/code' },
+  { id: 'claude', name: 'Claude', color: '#AD623D' },
+  { id: 'chatgpt', name: 'ChatGPT', color: '#416A5C' },
+  { id: 'gemini', name: 'Gemini', color: '#435E87' },
+  { id: 'codex', name: 'Codex', color: '#42464D' },
+  { id: 'claude-code', name: 'Claude Code', color: '#9D4628' },
 ];
 const BOSS = { id: 'angus', name: 'Angus', color: '#3D352F' };
 
@@ -86,19 +86,14 @@ export function toTask(raw, repo) {
     status,
     off: labels.includes('收工'), // 收工：人先離開，等你處理的事仍留在清單
     agent: agentOf(raw) || (isMeeting ? 'claude' : null),
+    api: `/repos/${repo.full_name}/issues/${raw.number}`,
+    isPrivate: !!repo.private,
     url: safeUrl(raw.html_url),
     chat: linkAfter(raw.body, '對話'),
     record: linkAfter(raw.body, '會議紀錄'),
     updated: raw.updated_at,
     closed: raw.closed_at || null,
   };
-}
-
-// 要按下去打開的頁面：等回答優先開對話，會議優先開紀錄，其他開 GitHub
-export function mainLink(t) {
-  if (t.status === 'answer') return t.chat || t.record || t.url;
-  if (t.isMeeting) return t.record || t.url;
-  return t.url;
 }
 
 export function sortTasks(tasks) {

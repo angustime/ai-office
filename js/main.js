@@ -1,5 +1,6 @@
-import { AGENTS, STATUS, NEEDS_ANGUS, officePeople, projectName, sortTasks, mainLink, linkAfter } from './status.js';
-import { getToken, setToken, clearToken, loadOffice, demoOffice } from './github.js';
+import { AGENTS, STATUS, NEEDS_ANGUS, officePeople, projectName, sortTasks, linkAfter } from './status.js';
+import { getToken, setToken, clearToken, loadOffice, demoOffice, loadReport, reply, addToBoard, saveBoard, assign } from './github.js';
+import { appChoices, deviceOf } from './apps.js';
 import { createScene } from './scene.js';
 import { checkUpdate } from './update.js';
 
@@ -16,10 +17,12 @@ function taskItem(t) {
   const agent = AGENTS.find((a) => a.id === t.agent);
   const meta = el('p', 'meta');
   meta.append(el('b', 'tag', STATUS[t.status].text), ` ${agent ? agent.name : '未指派'}・${projectName(t.repo, data.names)}・${t.kind}`);
-  const href = mainLink(t);
   const links = el('p', 'links');
-  for (const [url, text] of [[t.chat, 'AI 對話'], [t.record, '會議紀錄'], [t.url, 'GitHub']]) if (url && url !== href) links.append(link(url, text));
-  li.append(href ? link(href, t.title, 'title') : el('span', 'title', t.title), meta);
+  for (const [url, text] of [[t.chat, 'AI 對話'], [t.record, '會議紀錄'], [t.url, 'GitHub']]) if (url) links.append(link(url, text));
+  const open = el('button', 'title', t.title);
+  open.type = 'button';
+  open.addEventListener('click', () => openTask(t));
+  li.append(open, meta);
   if (links.childNodes.length) li.append(links);
   return li;
 }
@@ -41,15 +44,9 @@ function show() {
   const full = scene?.setPeople(people) || [];
   $('full').hidden = !full.length;
   $('full').textContent = `辦公桌坐滿了，這些專案只列在清單：${full.map((p) => p.project).join('、')}`;
-  scene?.setBoard(boardLines());
 }
 
 const plain = (s) => s.replace(/^\s*(#{1,6}|[-*+]|\d+\.|>)\s+/, '').replace(/^\[[ x]\]\s*/, '').replace(/[*`]/g, '').trim();
-function boardLines() {
-  if (!data.board) return ['注意事項', '（還沒有內容）'];
-  return [data.board.title, ...data.board.body.split('\n').map(plain).filter((l) => l && !/https?:/.test(l))].slice(0, 9);
-}
-
 function message(text, bad = false) { $('sync').textContent = text; $('sync').classList.toggle('bad', bad); }
 
 async function refresh() {
@@ -87,7 +84,8 @@ function changeToken() { generation++; lastOk = 0; refresh(); }
 function openDialog(title, ...nodes) {
   $('dialogTitle').textContent = title;
   $('dialogBody').replaceChildren(...nodes);
-  $('dialog').showModal();
+  if (!$('dialog').open) $('dialog').showModal();
+  $('dialog').scrollTop = 0;
 }
 
 function goManager() {
@@ -95,32 +93,157 @@ function goManager() {
   $('manager').focus({ preventScroll: true });
 }
 
+const button = (text, cls, fn) => { const b = el('button', cls, text); b.type = 'button'; b.addEventListener('click', fn); return b; };
+const section = (title, ...nodes) => { const s = el('section', 'part'); s.append(el('h3', '', title), ...nodes); return s; };
+
+// 把 GitHub 的文字變成好讀的段落（只放純文字）
+function rich(text) {
+  const box = el('div', 'board');
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    box.append(el(/^\s*#{1,6}\s/.test(line) ? 'h4' : 'p', /^\s*([-*+]|\d+\.)\s/.test(line) ? 'li' : '', plain(line)));
+  }
+  return box;
+}
+
+// 打開 AI App：先點名字，再選桌面版、手機版或網頁版
+function apps(agent, chat) {
+  const row = el('div', 'row'), ways = el('div', 'ways');
+  const pick = (a, b) => {
+    for (const x of row.children) x.setAttribute('aria-expanded', String(x === b));
+    ways.replaceChildren(...a.ways.map((w, i) => { const n = el('a', i ? 'button plain' : 'button', w.text); n.href = w.href; if (w.web) { n.target = '_blank'; n.rel = 'noopener noreferrer'; } return n; }), el('p', 'hint', a.note || (a.ways[0].web ? '' : '按了沒反應，代表這台裝置沒裝，請改用網頁版。')));
+  };
+  for (const a of appChoices(deviceOf(navigator.userAgent), agent, chat)) {
+    const b = button(a.name, '', () => pick(a, b));
+    b.setAttribute('aria-expanded', 'false');
+    row.append(b);
+    if (a.mine) pick(a, b);
+  }
+  return section('打開 AI App', row, ways);
+}
+
+// 輸入框加按鈕。沒送出的字會留著，關掉視窗再開還在
+const drafts = new Map();
+function writer(key, label, actions, value = '') {
+  const box = el('div', 'writer'), area = el('textarea'), row = el('div', 'row'), note = el('p', 'note');
+  area.rows = 4;
+  area.value = drafts.get(key) ?? value;
+  area.setAttribute('aria-label', label);
+  area.placeholder = label;
+  area.addEventListener('input', () => drafts.set(key, area.value));
+  note.setAttribute('role', 'status');
+  const say = (text, bad) => { note.textContent = text; note.classList.toggle('bad', !!bad); };
+  for (const { text, cls = '', empty = false, run } of actions) row.append(button(text, cls, async () => {
+    const words = area.value.trim();
+    if (!words && !empty) { say('請先輸入內容。', true); area.focus(); return; }
+    if (demo) { say('這是示範畫面，不會送出。', true); return; }
+    for (const b of row.children) b.disabled = true;
+    say('送出中…');
+    try {
+      const done = await run(words);
+      drafts.delete(key);
+      area.value = '';
+      say(done);
+      refresh();
+    } catch (e) {
+      console.error(e);
+      if (e.sent) { drafts.delete(key); area.value = ''; say(`回覆已送出，但狀態沒有更新：${e.message}。不用再送一次。`, true); refresh(); }
+      else if (e.status === 403) { say(`${e.message}，內容沒有送出，文字先幫你留著。`, true); note.append(' ', button('看怎麼開啟寫入', '', () => { $('dialog').close(); openSettings(); })); }
+      else say(`沒有送出：${e.message}`, true);
+    } finally { for (const b of row.children) b.disabled = false; }
+  }));
+  box.append(area, row, note);
+  return box;
+}
+
+const copy = (text) => navigator.clipboard.writeText(text).then(() => true, () => false);
+const when = (at) => new Date(at).toLocaleString('zh-TW', { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+// 一件工作：看回報、回覆、打開 App
+async function openTask(t) {
+  const agent = AGENTS.find((a) => a.id === t.agent), project = projectName(t.repo, data.names);
+  const report = el('div', '', '讀取中…');
+  const send = async (words, close) => {
+    const text = words || '看過了，可以。';
+    await reply(t, text, getToken(), close);
+    if (close) return '已送出，這件標成完成。';
+    const copied = await copy(`【${project}】${t.title}\nAngus 的回覆：${text}\n工作單：${t.url}`);
+    return `已存進工作單。AI 不會自己收到，請打開 App ${copied ? '貼上（已經幫你複製好了）' : '告訴它「看工作單的回覆」'}。`;
+  };
+  const actions = [{ text: '送出回覆', cls: 'button', run: (w) => send(w, false) }];
+  if (t.kind !== 'PR') actions.push({ text: '可以，這件完成', empty: true, run: (w) => send(w, true) });
+  const nodes = [el('p', 'meta', `${STATUS[t.status].text}・${agent ? agent.name : '未指派'}・${project}`), section('回報內容', report)];
+  if (t.status !== 'done') nodes.push(section('你的回覆', writer(t.id, '在這裡輸入要回覆的話', actions)));
+  nodes.push(apps(t.agent, t.chat));
+  const more = el('p', 'links');
+  if (t.record) more.append(link(t.record, '會議紀錄'));
+  if (t.url) more.append(link(t.url, '在 GitHub 看'));
+  if (more.childNodes.length) nodes.push(more);
+  openDialog(t.title, ...nodes);
+  if (demo) { report.replaceChildren('這裡會顯示 AI 回報的內容。'); return; }
+  try {
+    const r = await loadReport(t, getToken());
+    const last = r.comments.findLast((c) => !c.mine);
+    const entry = (c) => { const d = el('div', c.mine ? 'entry mine' : 'entry'); d.append(el('p', 'hint', `${c.mine ? '你的回覆' : '回報'}・${when(c.at)}`), rich(c.text)); return d; };
+    const rest = r.comments.filter((c) => c !== last);
+    report.replaceChildren(last ? entry(last) : r.body.trim() ? rich(r.body) : el('p', 'empty', '還沒有回報內容。'));
+    if (last && (rest.length || r.body.trim())) {
+      const old = el('details');
+      old.append(el('summary', '', '之前的內容'), ...(r.body.trim() ? [rich(r.body)] : []), ...rest.map(entry));
+      report.append(old);
+    }
+  } catch (e) { console.error(e); report.replaceChildren(el('p', 'bad', `讀不到內容：${e.message}`)); }
+}
+
 function openPerson(id) {
   const p = people.find((x) => x.id === id);
   if (!p) return;
   if (id === 'angus') { goManager(); return; }
-  const list = el('ul', 'tasks');
-  fill(list, p.tasks, p.mode === 'meeting' ? '正在會議室討論。' : '現在沒有工作。');
-  openDialog(p.project ? `${p.project}・${p.name}` : p.name, list, link(p.chat, `打開 ${p.name}`, 'button'));
+  if (p.mode === 'meeting') { openMeeting(); return; }
+  const open = p.tasks.filter((t) => t.status !== 'done'), done = p.tasks.filter((t) => t.status === 'done');
+  if (open.length === 1) { openTask(open[0]); return; }
+  const nodes = [], list = el('ul', 'tasks');
+  if (open.length) { fill(list, open); nodes.push(el('p', 'hint', '點標題看回報和回覆。'), list); }
+  else {
+    nodes.push(el('p', 'empty', '現在沒有工作。'));
+    if (data.board?.api || demo) nodes.push(section('交代新工作', writer(`new/${p.id}`, `要請 ${p.name} 做什麼？`, [{ text: '記成工作單', cls: 'button', run: async (w) => {
+      await assign(data.board, p.name, w, getToken());
+      return `已記成工作單。${p.name} 不會自己開始，請打開 App ${await copy(w) ? '貼上（已經幫你複製好了）' : '告訴它內容'}。`;
+    } }])));
+  }
+  nodes.push(apps(p.id, null));
+  if (done.length) { const old = el('ul', 'tasks'); fill(old, done); nodes.push(section('最近完成', old)); }
+  openDialog(p.project ? `${p.project}・${p.name}` : p.name, ...nodes);
 }
 
 function openMeeting() {
+  const meetings = sortTasks(data.tasks.filter((t) => t.isMeeting)), now = meetings.filter((t) => t.status !== 'done');
+  if (now.length === 1) { openTask(now[0]); return; }
   const list = el('ul', 'tasks');
-  fill(list, sortTasks(data.tasks.filter((t) => t.isMeeting)), '目前沒有會議。');
+  fill(list, meetings, '目前沒有會議。');
   openDialog('會議室', list, link((data.board && linkAfter(data.board.body, '會議資料夾')) || DRIVE, '打開「AI 辦公室」資料夾', 'button'));
 }
 
 function openBoard() {
   const b = data.board;
   if (!b) { openDialog('注意事項', el('p', 'empty', '還沒有白板。請在私人儲存庫開一張加上「白板」標籤的工作單，內容就會出現在這裡。')); return; }
-  const text = el('div', 'board');
-  for (const line of b.body.split('\n')) {
-    if (!line.trim()) continue;
-    text.append(el(/^\s*#{1,6}\s/.test(line) ? 'h3' : 'p', /^\s*([-*+]|\d+\.)\s/.test(line) ? 'li' : '', plain(line)));
-  }
-  const nodes = [text];
-  if (b.url) nodes.push(link(b.url, '到 GitHub 編輯', 'button'), el('p', 'hint', '在 GitHub 存檔後，手機和電腦重新整理就會看到新內容。'));
-  openDialog(b.title, ...nodes);
+  const text = el('div');
+  const edit = el('details');
+  const draw = () => {
+    text.replaceChildren(rich(b.body));
+    edit.replaceChildren(el('summary', '', '修改或刪除內容'), writer('board/all', '白板全部內容', [{ text: '儲存修改', cls: 'button', run: async (w) => { b.body = await saveBoard(b, w, getToken()); setTimeout(draw, 1500); return '已儲存。'; } }], b.body));
+  };
+  draw();
+  const add = writer('board/add', '輸入新的注意事項，一行一條', [{ text: '新增', cls: 'button', run: async (w) => { b.body = await addToBoard(b, w, getToken()); drafts.delete('board/all'); draw(); return '已新增，手機和電腦都會看到。'; } }]);
+  openDialog(b.title, text, section('新增一條', add), edit);
+}
+
+function openSettings() {
+  $('token').value = '';
+  $('tokenError').textContent = '';
+  $('tokenState').textContent = getToken() ? '這台裝置已經存有金鑰。' : '這台裝置還沒有金鑰。';
+  $('removeToken').hidden = !getToken();
+  $('settings').showModal();
 }
 
 const update = () => checkUpdate({ busy: () => !!document.querySelector('dialog[open]') });
@@ -128,7 +251,7 @@ $('refresh').addEventListener('click', () => { refresh(); update(); });
 $('meetingRoom').addEventListener('click', openMeeting);
 $('whiteboard').addEventListener('click', openBoard);
 $('managerRoom').addEventListener('click', goManager);
-for (const b of document.querySelectorAll('[data-settings]')) b.addEventListener('click', () => { $('token').value = ''; $('tokenError').textContent = ''; $('tokenState').textContent = getToken() ? '這台裝置已經存有金鑰。' : '這台裝置還沒有金鑰。'; $('removeToken').hidden = !getToken(); $('settings').showModal(); });
+for (const b of document.querySelectorAll('[data-settings]')) b.addEventListener('click', openSettings);
 for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('click', () => b.closest('dialog').close());
 $('tokenForm').addEventListener('submit', (e) => {
   e.preventDefault();

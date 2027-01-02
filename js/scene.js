@@ -1,6 +1,7 @@
 // 辦公室畫面：用 canvas 畫背景、角色和前景；名牌和對話框用 HTML，才能點。
 import { W, H, NODES, FOREGROUND, BOARD, route, MEETING_SEATS, OWN_SEATS, DESKS, SEATED } from './map.js';
-import { STATUS, mainLink, hash } from './status.js';
+import { STATUS, hash } from './status.js';
+import { drawAquarium } from './aquarium.js';
 
 const SCALE = 0.58, CELL = 256, AX = 128, AY = 224, BACK_CUT = 190, SPEED = 95, STEP_MS = 140;
 // 每張角色圖 4 欄 3 列：站、走 1～4、（只有 Claude：坐姿背面）、咖啡、舉手；第 3 列是坐姿
@@ -24,7 +25,7 @@ export async function createScene({ canvas, overlay, onPerson }) {
   const layers = FOREGROUND.map((f) => ({ y: f.y, ...cutOut(bg, f) }));
   const actors = new Map();
   const deskOf = new Map(); // 人 → 座位，在場期間不換位子
-  let boardText = null, boardLayout = null, firstLoad = true;
+  let firstLoad = true;
 
   function createActor(p, node) {
     const el = document.createElement('div');
@@ -146,15 +147,16 @@ export async function createScene({ canvas, overlay, onPerson }) {
     if (p.mode === 'idle') return;
     if (p.mode === 'meeting') { a.bubble.append(dots()); return; }
     if (p.mode === 'working') { a.bubble.append(dots(), ' 工作中'); return; }
-    const href = mainLink(p.task);
-    const link = document.createElement(href ? 'a' : 'span');
-    if (href) { link.href = href; link.target = '_blank'; link.rel = 'noopener noreferrer'; }
+    // 點對話框和點人物一樣，在網頁裡打開回報和回覆
+    const open = document.createElement('button');
+    open.type = 'button';
+    open.addEventListener('click', () => onPerson(p.id));
     const head = document.createElement('b');
-    head.textContent = STATUS[p.task.status].text + (p.count > 1 ? `（${p.count} 件）` : '') + (href ? ' ↗' : '');
+    head.textContent = STATUS[p.task.status].text + (p.count > 1 ? `（${p.count} 件）` : '');
     const title = document.createElement('span');
     title.textContent = p.task.title;
-    link.append(head, title);
-    a.bubble.append(link);
+    open.append(head, title);
+    a.bubble.append(open);
   }
 
   function dots() {
@@ -196,66 +198,40 @@ export async function createScene({ canvas, overlay, onPerson }) {
     ctx.restore();
   }
 
-  // 把文字排進板面：字級從大到小試，直到全部放得下
-  function layoutBoard(w, h) {
-    for (let size = 30; ; size -= 1) {
-      const lines = [];
-      boardText.forEach((text, i) => {
-        ctx.font = boardFont(size, !i);
-        const indent = i ? size : 0;
-        let line = '';
-        // 英文單字不拆開，中文逐字換行
-        for (const part of text.match(/[\w./-]+|\s+|[^\w\s]/gu) || []) {
-          if (line && ctx.measureText(line + part).width > w - indent && !/^[，。、：；！？）」]$/.test(part)) {
-            lines.push({ line, title: !i, first: !lines.length || lines.at(-1).i !== i, i });
-            line = part.trimStart();
-          } else line += part;
-        }
-        lines.push({ line, title: !i, first: !lines.length || lines.at(-1).i !== i, i });
-      });
-      if (lines.length * size * 1.2 <= h || size <= 13) return { size, lines };
-    }
-  }
-  const boardFont = (size, bold) => `${bold ? 800 : 600} ${size}px "Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif`;
-
   function drawBoard() {
     const { x, y, w, h, base } = BOARD;
     const wood = (px, py, pw, ph) => { ctx.fillStyle = '#d0a271'; ctx.strokeStyle = '#2b2320'; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 3); ctx.fill(); ctx.stroke(); };
     ctx.save();
     ctx.fillStyle = 'rgba(120, 70, 45, .16)';
-    ctx.beginPath(); ctx.ellipse(x + w / 2, base - 2, w / 2 - 14, 10, 0, 0, 7); ctx.fill();
-    for (const lx of [x + 34, x + w - 84]) {
-      wood(lx, y + h, 10, base - y - h - 8);
-      wood(lx - 17, base - 12, 44, 8);
+    ctx.beginPath(); ctx.ellipse(x + w / 2, base - 2, w / 2, 6, 0, 0, 7); ctx.fill();
+    for (const lx of [x + 16, x + w - 22]) {
+      wood(lx, y + h, 6, base - y - h - 5);
+      wood(lx - 9, base - 8, 24, 5);
       ctx.fillStyle = '#2b2320';
-      for (const cx of [lx - 11, lx + 21]) { ctx.beginPath(); ctx.arc(cx, base, 4.5, 0, 7); ctx.fill(); }
+      for (const cx of [lx - 6, lx + 12]) { ctx.beginPath(); ctx.arc(cx, base, 3, 0, 7); ctx.fill(); }
     }
-    wood(x - 8, y - 8, w + 16, h + 16);
+    wood(x - 5, y - 5, w + 10, h + 10);
     ctx.fillStyle = '#fffdf8';
     ctx.fillRect(x, y, w, h);
     ctx.lineWidth = 1.5;
     ctx.strokeRect(x, y, w, h);
-    wood(x + w / 2 - 34, y + h + 3, 68, 7);
-    if (boardText) {
-      const key = boardText.join('\n');
-      if (boardLayout?.key !== key) boardLayout = { key, ...layoutBoard(w - 20, h - 10) };
-      const { size, lines } = boardLayout;
-      ctx.fillStyle = '#3d352f';
-      ctx.textBaseline = 'middle';
-      const step = Math.min(size * 1.45, (h - 10) / lines.length);
-      lines.forEach((l, i) => {
-        const ly = y + 5 + step * (i + 0.5);
-        ctx.font = boardFont(size, l.title);
-        if (!l.title && l.first) ctx.fillText('・', x + 10, ly);
-        ctx.fillText(l.line, x + 12 + (l.title ? 0 : size), ly);
-      });
-    }
+    wood(x + w / 2 - 20, y + h + 2, 40, 5);
+    // 板上只畫標題和示意的字，點開才看完整內容
+    ctx.fillStyle = '#3d352f';
+    ctx.textBaseline = 'middle';
+    ctx.font = '800 15px "Microsoft JhengHei","PingFang TC","Noto Sans TC",sans-serif';
+    ctx.fillText('注意事項', x + 9, y + 14);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 2.2;
+    ctx.strokeStyle = '#a89a8d';
+    [112, 88, 104, 70].forEach((len, i) => { ctx.beginPath(); ctx.moveTo(x + 11, y + 28 + i * 9.5); ctx.lineTo(x + 11 + len, y + 28 + i * 9.5); ctx.stroke(); });
     ctx.restore();
   }
 
   function render() {
     ctx.setTransform(canvas.width / W, 0, 0, canvas.height / H, 0, 0);
     ctx.drawImage(bg, 0, 0, W, H);
+    drawAquarium(ctx, still.matches ? 0 : performance.now());
     const items = [{ y: BOARD.base, draw: drawBoard }, ...layers.map((l) => ({ y: l.y, draw: () => ctx.drawImage(l.img, l.x, l.top) })), ...[...actors.values()].map((a) => ({ y: a.node === 'S4' && !a.path.length ? 436 : a.y, draw: () => drawActor(a) }))];
     items.sort((p, q) => p.y - q.y).forEach((i) => i.draw());
     for (const a of actors.values()) {
@@ -290,7 +266,6 @@ export async function createScene({ canvas, overlay, onPerson }) {
 
   return {
     setPeople,
-    setBoard(lines) { boardText = lines; },
     xOf: (id) => (actors.has(id) ? actors.get(id).x / W : 0.5),
   };
 }

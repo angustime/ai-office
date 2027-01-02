@@ -18,7 +18,7 @@
   <button id="refresh" type="button">重新整理</button>
   <button type="button" data-settings>設定</button>
 </header>
-<p id="demo" hidden>這是示範畫面，內容都是假的。<button type="button" data-settings>貼上唯讀金鑰</button>後會顯示真正的工作。</p>
+<p id="demo" hidden>這是示範畫面，內容都是假的。<button type="button" data-settings>貼上金鑰</button>後會顯示真正的工作。</p>
 <main>
   <section id="scene" aria-label="辦公室">
     <div id="stage">
@@ -48,14 +48,25 @@
 </dialog>
 
 <dialog id="settings" aria-labelledby="settingsTitle">
-  <h2 id="settingsTitle">GitHub 唯讀金鑰</h2>
+  <h2 id="settingsTitle">GitHub 金鑰</h2>
   <p id="tokenState"></p>
-  <ol>
-    <li>打開 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub 的金鑰頁</a>，名稱填 ai-office，選一個到期日。</li>
-    <li>Repository access 選 All repositories。</li>
-    <li>Permissions 加入 Issues 和 Pull requests，兩項都選 Read-only。</li>
-    <li>產生後複製，貼到下面。</li>
-  </ol>
+  <details open>
+    <summary>已經有金鑰：開啟寫入（才能在這裡回覆和改白板）</summary>
+    <ol>
+      <li>打開 <a href="https://github.com/settings/personal-access-tokens" target="_blank" rel="noopener noreferrer">GitHub 的金鑰清單</a>，點 ai-office，再按 Edit。</li>
+      <li>Permissions 裡的 Issues 改成 Read and write，其他不要動。</li>
+      <li>按最下面的 Update。金鑰不會變，不用重新貼。</li>
+    </ol>
+  </details>
+  <details>
+    <summary>還沒有金鑰：新建一把</summary>
+    <ol>
+      <li>打開 <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener noreferrer">GitHub 的新增頁</a>，名稱填 ai-office，選一個到期日。</li>
+      <li>Repository access 選 All repositories。</li>
+      <li>Permissions 加入 Issues（選 Read and write）和 Pull requests（選 Read-only）。</li>
+      <li>產生後複製，貼到下面。</li>
+    </ol>
+  </details>
   <form id="tokenForm">
     <label for="token">金鑰</label>
     <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…">

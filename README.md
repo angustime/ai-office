@@ -9,19 +9,25 @@
 
 - **常駐四位**：Angus 坐主管室，ChatGPT、Claude、Gemini 固定坐上排。沒開會時會在座位、Angus 辦公室、咖啡吧、洗手間之間走動。
 - **做專案的人**：一個專案一張桌子，共 5 張。開工就有人從門口進來坐下，收工就離開。長相從兩種造型隨機挑，名牌寫「專案簡稱＋Codex／Claude Code」。
-- 坐一陣子會自己去喝咖啡或上洗手間，再回座位。有事要問 Angus 時會留在座位舉手，旁邊出現連結，一按就打開。
+- 坐一陣子會自己去喝咖啡或上洗手間，再回座位。有事要問 Angus 時會留在座位舉手。
+- **對話框**：點人物、對話框或清單標題，直接看回報、輸入回覆，或標成完成，不用到 GitHub。沒有工作的 Claude、ChatGPT、Gemini 可以在這裡交代新工作。
+- **打開 AI App**：電腦優先開桌面版，手機優先開手機版，也可以選網頁版。Gemini 桌面版不能從網頁打開。
+- 回覆會存進工作單，AI 不會自己收到。送出時會複製好文字，到 App 貼上就能繼續。
 - **會議室**：有會議時，常駐四位固定參加。
 - ChatGPT、Claude、Gemini 接到工作單時（例如請 ChatGPT 生圖），在自己的位子工作，名牌加上專案簡稱。
 - **主管室清單**：等你回答、等你拍板、等你審核的事。
-- **白板**：顯示共同工作規則，手機和電腦看到的一樣。按「到 GitHub 編輯」修改。
+- **白板**：放在上排桌子上方，點一下看完整內容，可以直接新增或修改。手機和電腦看到的一樣。
+- **魚缸**：魚、水草和氣泡會動。裝置設定「減少動態」時會停住。
 - 每 2 分鐘更新一次，網頁在背景時暫停。網站有新版時會自動換上，不用手動重新載入。
 
-## 第一次使用：建立唯讀金鑰
+## 第一次使用：建立金鑰
 
 1. 打開 https://github.com/settings/personal-access-tokens/new ，名稱填 `ai-office`，選到期日。
 2. Repository access 選 **All repositories**。
-3. Permissions 加入 **Issues** 和 **Pull requests**，都選 **Read-only**。
+3. Permissions 加入 **Issues**（選 **Read and write**）和 **Pull requests**（選 **Read-only**）。
 4. 產生後複製，到網頁的「設定」貼上。手機和電腦各做一次貼上的動作。
+
+已經有唯讀金鑰時：到 https://github.com/settings/personal-access-tokens 點 ai-office → Edit，把 Issues 改成 Read and write → Update。金鑰不會變，不用重新貼。沒有改的話只能看，不能回覆。
 
 金鑰只存在該裝置的瀏覽器，只會送到 GitHub。手機遺失時，到 GitHub 刪除這組金鑰就會失效。
 

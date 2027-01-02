@@ -1,4 +1,5 @@
-// 只用 GET 讀取 GitHub。金鑰只存在這台裝置的瀏覽器，只會送到 api.github.com。
+// 讀取和寫入 GitHub。金鑰只存在這台裝置的瀏覽器，只會送到 api.github.com。
+// 只有 Angus 按下送出、新增、儲存時才會寫入。
 import { toTask, trusted, safeUrl, parseNames } from './status.js';
 
 const API = 'https://api.github.com';
@@ -13,16 +14,20 @@ export class ApiError extends Error {
   constructor(status, message) { super(message); this.status = status; }
 }
 
-async function get(path, token) {
+const get = (path, token) => call('GET', path, token);
+
+async function call(method, path, token, body) {
   let res;
   try {
     res = await fetch(API + path, {
+      method, cache: 'no-store', body: body && JSON.stringify(body),
       headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${token}`, 'X-GitHub-Api-Version': '2022-11-28' },
     });
   } catch { throw new ApiError(0, '連不上 GitHub，請檢查網路'); }
   if (res.ok) return res.json();
   if (res.status === 401) throw new ApiError(401, '金鑰無效或已過期，請到設定重新貼上');
   if (res.status === 429 || (res.status === 403 && res.headers.get('x-ratelimit-remaining') === '0')) throw new ApiError(429, 'GitHub 讀取次數用完了，稍後會再試');
+  if (method !== 'GET' && (res.status === 403 || res.status === 404)) throw new ApiError(403, '這把金鑰只能讀取，還不能寫入');
   throw new ApiError(res.status, `GitHub 回應錯誤（${res.status}）`);
 }
 
@@ -61,7 +66,7 @@ export async function loadOffice(token) {
           continue;
         }
         if (repo.private && raw.state === 'open' && raw.labels.some((l) => l.name === '白板')) {
-          if (!board || raw.updated_at > board.updated) board = { title: raw.title, body: raw.body || '', url: safeUrl(raw.html_url), updated: raw.updated_at };
+          if (!board || raw.updated_at > board.updated) board = { title: raw.title, body: raw.body || '', url: safeUrl(raw.html_url), api: `${base}/${raw.number}`, updated: raw.updated_at };
           continue;
         }
         if (raw.state === 'closed' && raw.closed_at < since) continue;
@@ -75,6 +80,57 @@ export async function loadOffice(token) {
   });
   if (fatal) throw fatal;
   return { tasks, board, names, failed, repoCount: repos.length };
+}
+
+const MINE = '**Angus 回覆：**';
+const WAITING = ['等你回答', '等你拍板', '等你審核'];
+
+// 一件工作的內容和最近的留言（舊到新）
+export async function loadReport(task, token) {
+  const raw = await get(task.api, token);
+  const page = Math.max(1, Math.ceil(raw.comments / 100));
+  const list = raw.comments ? await get(`${task.api}/comments?per_page=100&page=${page}`, token) : [];
+  const repo = { private: task.isPrivate };
+  return {
+    body: raw.body || '',
+    comments: list.filter((c) => trusted(c, repo)).map((c) => {
+      const mine = (c.body || '').startsWith(MINE);
+      return { mine, text: mine ? c.body.slice(MINE.length).trim() : c.body || '', at: c.created_at };
+    }),
+  };
+}
+
+// 送出回覆，並拿掉「等你…」標籤；close 是同時把工作單標成完成
+export async function reply(task, text, token, close = false) {
+  await call('POST', `${task.api}/comments`, token, { body: `${MINE}\n\n${text}` });
+  try {
+    const raw = await get(task.api, token), names = raw.labels.map((l) => l.name);
+    const change = {};
+    if (names.some((n) => WAITING.includes(n))) change.labels = names.filter((n) => !WAITING.includes(n));
+    if (close) Object.assign(change, { state: 'closed', state_reason: 'completed' });
+    if (Object.keys(change).length) await call('PATCH', task.api, token, change);
+  } catch (e) { e.sent = true; throw e; } // 回覆已經送到，不能叫人再送一次
+}
+
+// 白板：新增（接在最後）或存整份。整份存檔前確認沒有別的裝置先改過
+export async function addToBoard(board, text, token) {
+  const raw = await get(board.api, token);
+  const lines = text.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => (/^([-*+#>]|\d+\.)\s/.test(l) ? l : `- ${l}`));
+  const body = `${(raw.body || '').trimEnd()}\n${lines.join('\n')}`.trim();
+  await call('PATCH', board.api, token, { body });
+  return body;
+}
+export async function saveBoard(board, body, token) {
+  const raw = await get(board.api, token);
+  if ((raw.body || '') !== board.body) throw new ApiError(409, '白板剛剛在別的地方改過。請先複製你改的內容，關掉再重新打開');
+  await call('PATCH', board.api, token, { body });
+  return body;
+}
+
+// 交代新工作：開在放白板的私人儲存庫
+export async function assign(board, agentName, text, token) {
+  const title = text.split('\n')[0].trim();
+  await call('POST', board.api.replace(/\/\d+$/, ''), token, { title: title.length > 40 ? `${title.slice(0, 40)}…` : title, body: text, labels: [agentName] });
 }
 
 // 沒有金鑰時的示範內容（全部是假的）

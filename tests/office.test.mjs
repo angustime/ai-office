@@ -1,9 +1,10 @@
 // 執行：node --test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { toTask, trusted, safeUrl, linkAfter, mainLink, officePeople, parseNames, agentOf, WORKER_LOOKS } from '../js/status.js';
+import { toTask, trusted, safeUrl, linkAfter, officePeople, parseNames, agentOf, WORKER_LOOKS } from '../js/status.js';
 import { NODES, route, MEETING_SEATS, OWN_SEATS, DESKS } from '../js/map.js';
-import { loadOffice } from '../js/github.js';
+import { loadOffice, loadReport, reply, addToBoard, saveBoard, assign } from '../js/github.js';
+import { appChoices, deviceOf } from '../js/apps.js';
 
 const repo = { name: 'demo', full_name: 'me/demo', private: true };
 const now = new Date().toISOString();
@@ -45,12 +46,6 @@ test('連結只接受名單內的 https 網站', () => {
   assert.equal(linkAfter('內容\n- **對話**：https://claude.ai/code/x', '對話'), 'https://claude.ai/code/x');
   assert.equal(linkAfter('會議紀錄: [紀錄](https://docs.google.com/document/d/1/edit)', '會議紀錄'), 'https://docs.google.com/document/d/1/edit');
   assert.equal(linkAfter('對話：https://evil.com/', '對話'), null);
-});
-
-test('等你回答時打開對話頁，其他打開 GitHub', () => {
-  const body = '對話：https://claude.ai/code/x';
-  assert.equal(mainLink(toTask(issue({ labels: L('等你回答'), body }), repo)), 'https://claude.ai/code/x');
-  assert.match(mainLink(toTask(issue({ labels: L('工作中'), body }), repo)), /github\.com/);
 });
 
 test('公開儲存庫不採信陌生人開的單', () => {
@@ -101,7 +96,7 @@ test('開會時固定四位進會議室，做專案的人留在座位', () => {
 });
 
 test('每個地點都走得到', () => {
-  const spots = [...Object.values(MEETING_SEATS), ...DESKS, ...Object.values(OWN_SEATS), 'V', 'WB', 'EX', 'WC', 'CF1', 'CF2'];
+  const spots = [...Object.values(MEETING_SEATS), ...DESKS, ...Object.values(OWN_SEATS), 'V', 'EX', 'WC', 'CF1', 'CF2'];
   for (const a of Object.keys(NODES)) for (const b of spots) if (a !== b) assert.ok(route(a, b).length, `${a}→${b}`);
 });
 
@@ -132,4 +127,66 @@ test('讀取 GitHub：只用 GET、白板只認私人儲存庫、單一專案失
 test('金鑰過期會清楚說明', async (ctx) => {
   ctx.mock.method(globalThis, 'fetch', async () => new Response('{}', { status: 401 }));
   await assert.rejects(loadOffice('x'), /金鑰無效或已過期/);
+});
+
+// 假的 GitHub：記錄寫入，讀取時回傳目前內容
+const fake = (ctx, raw, { comments = [], status = {} } = {}) => {
+  const writes = [];
+  ctx.mock.method(globalThis, 'fetch', async (url, o) => {
+    const path = url.replace('https://api.github.com', '');
+    if (o.method === 'GET') return new Response(JSON.stringify(path.includes('/comments') ? comments : raw));
+    writes.push([o.method, path, JSON.parse(o.body)]);
+    return new Response('{}', { status: status[o.method] || 200 });
+  });
+  return writes;
+};
+const T = { api: '/repos/me/demo/issues/1', isPrivate: false };
+const B = { api: '/repos/me/notes/issues/1', body: '- 一' };
+
+test('回覆：留言並拿掉「等你…」標籤，其他標籤保留', async (ctx) => {
+  const w = fake(ctx, { labels: L('Claude Code', '等你回答') });
+  await reply(T, '用藍色', 'x');
+  assert.deepEqual(w, [['POST', `${T.api}/comments`, { body: '**Angus 回覆：**\n\n用藍色' }], ['PATCH', T.api, { labels: ['Claude Code'] }]]);
+});
+
+test('完成：同時關閉工作單；狀態更新失敗時說明回覆已送出', async (ctx) => {
+  const w = fake(ctx, { labels: L('等你審核') }, { status: { PATCH: 500 } });
+  await assert.rejects(reply(T, '可以', 'x', true), (e) => e.sent === true);
+  assert.deepEqual(w[1][2], { labels: [], state: 'closed', state_reason: 'completed' });
+});
+
+test('金鑰只能讀取時，會說明不能寫入', async (ctx) => {
+  fake(ctx, { labels: [] }, { status: { POST: 403 } });
+  await assert.rejects(reply(T, '可以', 'x'), (e) => e.status === 403 && !e.sent && /只能讀取/.test(e.message));
+});
+
+test('回報：分出你的回覆，公開專案不顯示陌生人的留言', async (ctx) => {
+  const c = (body, author_association = 'OWNER') => ({ body, author_association, created_at: now, user: { type: 'User' } });
+  fake(ctx, { body: '內容', comments: 3 }, { comments: [c('做好了'), c('**Angus 回覆：**\n\n好'), c('廣告', 'NONE')] });
+  const r = await loadReport(T, 'x');
+  assert.deepEqual(r.comments.map((x) => [x.mine, x.text]), [[false, '做好了'], [true, '好']]);
+});
+
+test('白板：新增接在最新內容後面；整份儲存時不蓋掉別處的修改', async (ctx) => {
+  const w = fake(ctx, { body: '- 一\n- 手機剛加的' });
+  assert.equal(await addToBoard(B, '二\n\n- 三', 'x'), '- 一\n- 手機剛加的\n- 二\n- 三');
+  await assert.rejects(saveBoard(B, '- 全新', 'x'), /別的地方改過/);
+  assert.equal(w.length, 1);
+});
+
+test('交代新工作：開在白板所在的儲存庫並標上名字', async (ctx) => {
+  const w = fake(ctx, {});
+  await assign(B, 'ChatGPT', '畫一張圖\n要藍色', 'x');
+  assert.deepEqual(w, [['POST', '/repos/me/notes/issues', { title: '畫一張圖', body: '畫一張圖\n要藍色', labels: ['ChatGPT'] }]]);
+});
+
+test('打開 App：電腦先桌面版，手機先手機版，最後網頁版', () => {
+  const [first, ...rest] = appChoices('desktop', 'claude-code');
+  assert.deepEqual(first.ways.map((w) => w.href), ['claude://code/new', 'https://claude.ai/code']);
+  assert.deepEqual(rest.map((a) => a.id), ['chatgpt', 'gemini']);
+  assert.equal(appChoices('desktop', 'gemini')[0].ways[0].text, '網頁版');
+  assert.equal(appChoices('desktop', 'claude', 'https://claude.ai/chat/ab-1')[0].ways[0].href, 'claude://claude.ai/chat/ab-1');
+  const phone = appChoices(deviceOf('Mozilla/5.0 (Linux; Android 16; Pixel 6)'), 'chatgpt')[0];
+  assert.deepEqual(phone.ways.map((w) => w.text), ['手機版', '網頁版']);
+  assert.match(phone.ways[0].href, /^intent:\/\/chatgpt\.com\/#Intent;scheme=https;package=com\.openai\.chatgpt;/);
 });
